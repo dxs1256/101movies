@@ -16,10 +16,6 @@ import {
   renderSkeletonCards,
 } from "../utils";
 import type { ViewCleanup } from "./Home";
-import authorNoteRaw from "../../NOTE.txt?raw";
-
-const CONTACT_EMAIL = "helloworld.sandbox875@passinbox.com";
-const AUTHOR_NOTE = authorNoteRaw.trim();
 
 interface PulseStats {
   views: number;
@@ -537,63 +533,9 @@ export function mount(container: HTMLElement): ViewCleanup {
         pulseWrap.append(header, metricsRow);
       }
 
-      const contactBtn = document.createElement("button");
-      contactBtn.type = "button";
-      contactBtn.className = "search-contact-btn";
-      contactBtn.setAttribute("aria-label", t("search.copyEmailAria"));
-      contactBtn.title = t("search.copyEmailAria");
-      contactBtn.tabIndex = 0;
-
-      const contactMain = document.createElement("span");
-      contactMain.className = "search-contact-main";
-      contactMain.innerHTML = icons.mail("search-contact-icon", 16);
-
-      const contactText = document.createElement("span");
-      contactText.className = "search-contact-text";
-      contactText.textContent = CONTACT_EMAIL;
-      contactMain.appendChild(contactText);
-
-      const copyInner = document.createElement("span");
-      copyInner.className = "search-copy-btn-inner";
-      copyInner.innerHTML = icons.copy("", 16);
-
-      contactBtn.append(contactMain, copyInner);
-
-      contactBtn.addEventListener("click", () => {
-        void copyTextWithFallback(CONTACT_EMAIL).then((ok) => {
-          if (!ok || signal.aborted) return;
-          contactBtn.classList.add("is-copied");
-          contactBtn.setAttribute("aria-label", t("search.copied"));
-          contactBtn.title = t("search.copied");
-          contactText.textContent = t("search.copied");
-          copyInner.innerHTML = icons.check("", 16);
-          if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
-          copyFeedbackTimer = setTimeout(() => {
-            copyFeedbackTimer = null;
-            if (signal.aborted) return;
-            contactBtn.classList.remove("is-copied");
-            contactBtn.setAttribute("aria-label", t("search.copyEmailAria"));
-            contactBtn.title = t("search.copyEmailAria");
-            contactText.textContent = CONTACT_EMAIL;
-            copyInner.innerHTML = icons.copy("", 16);
-          }, 1800);
-        });
-      });
-
-      pulseWrap.appendChild(contactBtn);
-      if (AUTHOR_NOTE) {
-        const noteRow = document.createElement("div");
-        noteRow.className = "search-author-note";
-        noteRow.innerHTML = icons.messageSquare("search-note-icon", 16);
-
-        const noteText = document.createElement("span");
-        noteText.className = "search-note-text";
-        noteText.textContent = AUTHOR_NOTE;
-        noteRow.appendChild(noteText);
-
-        pulseWrap.appendChild(noteRow);
+      if (pulseWrap.childElementCount > 0) {
+        emptyWrap.appendChild(pulseWrap);
       }
-      emptyWrap.appendChild(pulseWrap);
     }
     stage.replaceChildren(emptyWrap);
   }
