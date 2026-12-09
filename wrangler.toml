@@ -4,14 +4,12 @@ compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "dist"
 
 [vars]
-VITE_BACKUP_API_ORIGIN = "https://101movies-backup.pages.dev"
-
+VITE_BACKUP_API_ORIGIN = ""
 [[d1_databases]]
 binding = "DB"
 database_name = "101movies-sync"
-database_id = "c3be0692-8e08-45b0-8d83-693e2597c5cd"
-
+database_id = "83a2d4f8-6dce-4c10-ad84-7efc280f0cef"
 [[d1_databases]]
 binding = "CATALOG_DB"
 database_name = "101movies-catalog"
-database_id = "035737fb-d33d-47a1-92a3-40d5229dd971"
+database_id = "9e189f7b-de96-4208-92d3-f52862c61258"
