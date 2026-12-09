@@ -16,3 +16,4 @@ binding = "CATALOG_DB"
 database_name = "101movies-catalog"
 database_id = "9e189f7b-de96-4208-92d3-f52862c61258"
 
+# Redeploy to apply VOD_SITES_JSON
