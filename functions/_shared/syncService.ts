@@ -592,11 +592,15 @@ export async function handleCreateSyncCode(
       updated_at: now,
     };
   } else {
+    // Single-device backup: the device creating the group owns it, so
+    // mark it paired right away. Otherwise the group would stay
+    // unpaired, be deleted after 24h, and the device would never
+    // auto-push. A second device can still join later with the code.
     row = {
       group_id: requestedGroupId || generateGroupId(),
       history_json: JSON.stringify(incomingHistory),
       saved_json: JSON.stringify(incomingSaved),
-      paired: 0,
+      paired: 1,
       updated_at: now,
     };
   }
