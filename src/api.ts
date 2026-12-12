@@ -24,7 +24,7 @@ declare const __VOD_API_VERSION__: string | undefined;
 const VOD_API_VERSION =
   typeof __VOD_API_VERSION__ === "string" && __VOD_API_VERSION__
     ? __VOD_API_VERSION__
-    : "15";
+    : "16";
 
 declare const __TMDB_DETAILS_VERSION__: string | undefined;
 const TMDB_DETAILS_VERSION =
@@ -1377,6 +1377,7 @@ export const api = {
 
   async getDanmu(
     params: {
+      id?: number | string;
       type: "movie" | "tv";
       title: string;
       enTitle?: string;
@@ -1390,6 +1391,9 @@ export const api = {
       `type=${encodeURIComponent(params.type)}`,
       `title=${encodeURIComponent(params.title)}`,
     ];
+    if (params.id !== undefined && String(params.id).trim() !== "") {
+      queryParts.push(`id=${encodeURIComponent(String(params.id).trim())}`);
+    }
     if (params.enTitle) {
       queryParts.push(`enTitle=${encodeURIComponent(params.enTitle)}`);
     }
@@ -1404,7 +1408,7 @@ export const api = {
         queryParts.push(`episode=${encodeURIComponent(String(params.episode))}`);
       }
     }
-    queryParts.push("v=2");
+    queryParts.push("v=3");
     const apiPath = `/api/danmu?${queryParts.join("&")}`;
 
     const cached = danmuCache.get(apiPath);

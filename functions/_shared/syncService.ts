@@ -57,7 +57,7 @@ function getReadDb(
   return env.DB;
 }
 
-function resolveSyncDb(
+export function resolveSyncDb(
   env: SyncEnv,
   useReplica = false
 ): Pick<D1DatabaseLike, "prepare"> | null {

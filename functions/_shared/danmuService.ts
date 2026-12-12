@@ -200,16 +200,16 @@ export async function fetchDanmuForMedia(
   }
 
   let hadError = false;
-  const deadline = Date.now() + 11_500;
+  const deadline = Date.now() + 9_500;
 
   for (let i = 0; i < candidates.length; i++) {
     const remainingForCandidate = deadline - Date.now();
-    if (i > 0 && remainingForCandidate < 3_500) {
+    if (i > 0 && remainingForCandidate < 3_000) {
       break;
     }
     const fileName = candidates[i];
     try {
-      const matchTimeout = Math.min(7_500, Math.max(2_500, remainingForCandidate));
+      const matchTimeout = Math.min(6_000, Math.max(2_500, remainingForCandidate));
       const matchRes = await fetch(`${baseUrl}/api/v2/match`, {
         method: "POST",
         headers: {
@@ -223,6 +223,7 @@ export async function fetchDanmuForMedia(
       if (!matchRes.ok) {
         if (matchRes.status >= 500 || matchRes.status === 429) {
           hadError = true;
+          if (i === 0) break;
         }
         continue;
       }
@@ -246,7 +247,7 @@ export async function fetchDanmuForMedia(
       const commentEndpoint = /^https?:\/\//i.test(matchedUrl)
         ? `${baseUrl}/api/v2/comment?url=${encodeURIComponent(matchedUrl)}&format=json`
         : `${baseUrl}/api/v2/comment/${encodeURIComponent(episodeId)}?format=json`;
-      const commentTimeout = Math.min(6_000, Math.max(2_000, remainingForComment));
+      const commentTimeout = Math.min(5_000, Math.max(2_000, remainingForComment));
       const commentRes = await fetch(commentEndpoint, {
         headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(commentTimeout),
@@ -283,6 +284,7 @@ export async function fetchDanmuForMedia(
       };
     } catch {
       hadError = true;
+      if (i === 0) break;
     }
   }
 

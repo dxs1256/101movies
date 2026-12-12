@@ -446,7 +446,18 @@ export function isIncompatibleTvSpinOffOrAdaptation(
       ) &&
       !/(动漫|动画|番剧)/.test(cat)
     ) {
-      return true;
+      const isMisfiledAnimeSeasonInVariety =
+        /综艺/.test(cat) &&
+        !/(欧美剧|美国剧|美剧|日剧|日本剧|韩剧|韩国剧|国产剧|内地剧|大陆剧|港剧|香港剧|台剧|台湾剧|泰剧|泰国剧|海外剧|英剧|英国剧)/.test(
+          cat
+        ) &&
+        /(?:最终季|Final\s*Season|完结篇|Part\.?\s*\d+|第\s*[一二两三四五六七八九十\d]+\s*季)/i.test(
+          name
+        ) &&
+        !/(综艺|真人秀|脱口秀|晚会)/.test(name);
+      if (!isMisfiledAnimeSeasonInVariety) {
+        return true;
+      }
     }
   } else if (isAnimation === false) {
     if (cat && /(动漫|动画|番剧)/.test(cat)) {
@@ -4340,6 +4351,7 @@ export interface CatalogResolveHooks {
     mediaType: "movie" | "tv";
     isAnimation?: boolean;
     hasMultipleSeasons?: boolean;
+    tmdbSeasons?: TmdbSeasonMeta[];
     targetYear?: string;
     originCountries?: string[];
     originalLanguage?: string;
@@ -4629,6 +4641,7 @@ export async function resolveStreamsForMedia(params: {
       mediaType: type,
       isAnimation: meta.isAnimation,
       hasMultipleSeasons,
+      tmdbSeasons: meta.seasons,
       targetYear: releaseYear,
       originCountries: meta.originCountries,
       originalLanguage: meta.originalLanguage,

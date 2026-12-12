@@ -1562,6 +1562,7 @@ export function mount(
     api
       .getDanmu(
         {
+          id,
           type,
           title: primaryZh || enTitle,
           enTitle: enTitle || undefined,
