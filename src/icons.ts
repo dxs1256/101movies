@@ -42,6 +42,8 @@ export const icons = {
     svg(`<path d="m9 18 6-6-6-6"/>`, className),
   chevronUp: (className = "", size = 14) =>
     svg(`<path d="m18 15-6-6-6 6"/>`, className, { size }),
+  chevronDown: (className = "", size = 14) =>
+    svg(`<path d="m6 9 6 6 6-6"/>`, className, { size }),
   arrowLeft: (className = "", size = 18) =>
     svg(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`, className, { size }),
   bookmark: (className = "", size = 16, filled = false) =>
@@ -136,6 +138,18 @@ export const icons = {
       className,
       { size, strokeWidth: 1.85 }
     ),
+  surround51: (className = "", size = 20) =>
+    svg(
+      `<rect width="20" height="15" x="2" y="4.5" rx="3"/><path d="M10.4 8.5H7.2v3.1h1.7a1.75 1.95 0 0 1 0 3.9H7"/><path d="M12.8 15.2v.05"/><path d="M15.1 9.8 16.7 8.5v7"/>`,
+      className,
+      { size, strokeWidth: 1.85 }
+    ),
+  surround71: (className = "", size = 20) =>
+    svg(
+      `<rect width="20" height="15" x="2" y="4.5" rx="3"/><path d="M7 8.5h3.5l-2.3 7"/><path d="M12.5 15.2v.05"/><path d="M14.9 9.8 16.5 8.5v7"/>`,
+      className,
+      { size, strokeWidth: 1.85 }
+    ),
   pause: (className = "", size = 18) =>
     svg(
       `<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>`,
@@ -177,6 +191,12 @@ export const icons = {
   messageSquare: (className = "", size = 16) =>
     svg(
       `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`,
+      className,
+      { size }
+    ),
+  compass: (className = "", size = 16) =>
+    svg(
+      `<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>`,
       className,
       { size }
     ),

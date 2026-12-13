@@ -9,6 +9,9 @@ export interface PlayerControlsOptions {
   canUpscale: boolean;
   isUpscaleActive: () => boolean;
   onToggleUpscale: () => void;
+  getSurroundChannels?: () => 0 | 6 | 8;
+  isSurroundActive?: () => boolean;
+  onToggleSurround?: () => void;
   isDanmakuAllowed: () => boolean;
   isDanmakuActive: () => boolean;
   onToggleDanmaku?: () => boolean | void;
@@ -18,6 +21,8 @@ export interface PlayerControlsOptions {
   isFullscreen: () => boolean;
   onToggleFullscreen: () => void;
   onVisibilityChange?: (visible: boolean) => void;
+  hasNextEpisode?: () => boolean;
+  onNextEpisode?: () => void;
   isSeekPreviewAvailable?: () => boolean;
   onSeekPreviewHover?: (timeSec: number) => void;
   onSeekPreviewCancel?: () => void;
@@ -85,6 +90,7 @@ export function createPlayerControls(
   let lastCenterKey = "";
   let lastMuteKey = "";
   let lastFsKey = "";
+  let lastSurroundKey = "";
 
   const isRecentTouch = () => Date.now() - lastTouchAt < 700;
 
@@ -178,6 +184,12 @@ export function createPlayerControls(
   playBtn.type = "button";
   playBtn.className = "pctrl-btn pctrl-play-btn";
 
+  const nextEpBtn = document.createElement("button");
+  nextEpBtn.type = "button";
+  nextEpBtn.className = "pctrl-btn pctrl-next-btn";
+  nextEpBtn.innerHTML = icons.skipForward("", 20);
+  nextEpBtn.hidden = true;
+
   const volumeGroup = document.createElement("div");
   volumeGroup.className = "pctrl-volume";
   const muteBtn = document.createElement("button");
@@ -204,7 +216,7 @@ export function createPlayerControls(
   timeDurEl.textContent = "0:00";
   timeEl.append(timeCurEl, timeSepEl, timeDurEl);
 
-  leftGroup.append(playBtn, volumeGroup, timeEl);
+  leftGroup.append(playBtn, nextEpBtn, volumeGroup, timeEl);
 
   const rightGroup = document.createElement("div");
   rightGroup.className = "pctrl-right";
@@ -267,6 +279,12 @@ export function createPlayerControls(
     upscaleBtn.innerHTML = icons.aiUpscale("", 20);
   }
 
+  // Direct 5.1 / 7.1 Surround toggle button (desktop with multichannel output only)
+  const surroundBtn = document.createElement("button");
+  surroundBtn.type = "button";
+  surroundBtn.className = "pctrl-btn pctrl-surround-btn";
+  surroundBtn.hidden = true;
+
   const pipBtn = document.createElement("button");
   pipBtn.type = "button";
   pipBtn.className = "pctrl-btn pctrl-pip-btn";
@@ -279,7 +297,7 @@ export function createPlayerControls(
 
   rightGroup.append(danmakuBtn, speedWrap);
   if (upscaleBtn) rightGroup.appendChild(upscaleBtn);
-  rightGroup.append(pipBtn, fsBtn);
+  rightGroup.append(surroundBtn, pipBtn, fsBtn);
 
   row.append(leftGroup, rightGroup);
   bar.append(progress, row);
@@ -493,6 +511,25 @@ export function createPlayerControls(
       upscaleBtn.title = t("player.upscaleAria");
     }
 
+    const surCh = options.getSurroundChannels?.() || 0;
+    const surAllowed = surCh >= 6;
+    surroundBtn.hidden = !surAllowed;
+    if (surAllowed) {
+      const surKey = surCh >= 8 ? "71" : "51";
+      if (surKey !== lastSurroundKey) {
+        lastSurroundKey = surKey;
+        surroundBtn.innerHTML =
+          surCh >= 8 ? icons.surround71("", 20) : icons.surround51("", 20);
+      }
+      const surActive = Boolean(options.isSurroundActive?.());
+      surroundBtn.classList.toggle("is-active", surActive);
+      surroundBtn.setAttribute("aria-pressed", String(surActive));
+      const surLabel =
+        surCh >= 8 ? t("player.surround71Aria") : t("player.surround51Aria");
+      surroundBtn.setAttribute("aria-label", surLabel);
+      surroundBtn.title = surLabel;
+    }
+
     pipBtn.hidden = !pipAllowed;
     pipBtn.classList.toggle("is-active", pipActive);
     pipBtn.setAttribute("aria-pressed", String(pipActive));
@@ -513,6 +550,13 @@ export function createPlayerControls(
     const playLabel = isPaused ? t("player.playAria") : t("player.pauseAria");
     playBtn.setAttribute("aria-label", playLabel);
     playBtn.title = playLabel;
+
+    const showNextEp = Boolean(options.onNextEpisode);
+    nextEpBtn.hidden = !showNextEp;
+    nextEpBtn.disabled = showNextEp && !options.hasNextEpisode?.();
+    const nextEpLabel = t("player.nextEpisodeAria");
+    nextEpBtn.setAttribute("aria-label", nextEpLabel);
+    nextEpBtn.title = nextEpLabel;
 
     const centerKey = video.ended ? "replay" : "play";
     if (centerKey !== lastCenterKey) {
@@ -621,6 +665,18 @@ export function createPlayerControls(
     { signal }
   );
 
+  nextEpBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      closeMenu();
+      options.onNextEpisode?.();
+      if (e.detail > 0) nextEpBtn.blur();
+      showControls(true);
+    },
+    { signal }
+  );
+
   centerPlayBtn.addEventListener(
     "click",
     (e) => {
@@ -706,6 +762,19 @@ export function createPlayerControls(
     );
   }
 
+  surroundBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      closeMenu();
+      options.onToggleSurround?.();
+      syncRightControls();
+      if (e.detail > 0) surroundBtn.blur();
+      showControls(true);
+    },
+    { signal }
+  );
+
   pipBtn.addEventListener(
     "click",
     (e) => {
@@ -752,13 +821,18 @@ export function createPlayerControls(
         : Math.max(halfW, Math.min(trackWidth - halfW, hoverX));
     progressTooltip.style.left = `${centerX}px`;
     if (previewAvailable) {
-      const caretMin = 18;
-      const caretMax = Math.max(caretMin, cardW - 18);
-      const caretX = Math.max(
-        caretMin,
-        Math.min(caretMax, hoverX - (centerX - cardW / 2))
-      );
-      progressCaret.style.left = `${caretX}px`;
+      const cardLeft = centerX - cardW / 2;
+      const rawCaretX = hoverX - cardLeft;
+      const minCaretX = 26;
+      const maxCaretX = cardW - minCaretX;
+      const inFlatEdge =
+        maxCaretX >= minCaretX &&
+        rawCaretX >= minCaretX &&
+        rawCaretX <= maxCaretX;
+      progressCaret.classList.toggle("is-hidden", !inFlatEdge);
+      if (inFlatEdge) {
+        progressCaret.style.left = `${rawCaretX}px`;
+      }
     }
   };
 

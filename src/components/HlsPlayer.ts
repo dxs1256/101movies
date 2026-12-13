@@ -3,7 +3,6 @@ import {
   buildVodProxyUrl,
   getBackupVodProxyUrl,
   isBackupApiActive,
-  signVodProxyUrl,
 } from "../api";
 import { stripM3u8Ads } from "../m3u8Filter";
 import type { DanmakuTuple } from "../types";
@@ -21,6 +20,11 @@ import {
   isDesktopSeekPreviewSupported,
   SeekPreviewController,
 } from "./SeekPreview";
+import {
+  createSurroundUpmixer,
+  readSurroundPreference,
+  SurroundUpmixerController,
+} from "./SurroundUpmixer";
 import {
   createVideoUpscaler,
   isDesktopUpscaleSupported,
@@ -220,6 +224,118 @@ function createAdFilterPlaylistLoader(HlsCtor: typeof HlsType): any {
 }
 
 /**
+ * Wraps Hls.js's built-in fragment loader via ES5-safe composition so main
+ * fragment bytes are captured before enableWorker: true transfers and detaches
+ * the ArrayBuffer to the transmuxer worker.
+ */
+function createMainFragCaptureLoader(
+  HlsCtor: typeof HlsType,
+  onFragPayload: (frag: any, payload: ArrayBuffer) => void
+): any {
+  const BaseLoader =
+    (HlsCtor as any)?.DefaultConfig?.fLoader ||
+    (HlsCtor as any)?.DefaultConfig?.loader;
+  if (typeof BaseLoader !== "function") {
+    return undefined;
+  }
+
+  function MainFragCaptureLoader(this: any, config: any) {
+    this._inner = new BaseLoader(config);
+  }
+
+  Object.defineProperty(MainFragCaptureLoader.prototype, "context", {
+    get: function (this: any) {
+      return this._inner ? this._inner.context : null;
+    },
+    set: function (this: any, val: any) {
+      if (this._inner) {
+        this._inner.context = val;
+      }
+    },
+  });
+
+  Object.defineProperty(MainFragCaptureLoader.prototype, "stats", {
+    get: function (this: any) {
+      return this._inner ? this._inner.stats : null;
+    },
+    set: function (this: any, val: any) {
+      if (this._inner) {
+        this._inner.stats = val;
+      }
+    },
+  });
+
+  MainFragCaptureLoader.prototype.load = function (
+    this: any,
+    context: any,
+    config: any,
+    callbacks: any
+  ) {
+    const inner = this._inner;
+    const hasFrag = Boolean(context && context.frag);
+    const wrappedCallbacks =
+      hasFrag && callbacks && typeof callbacks.onSuccess === "function"
+        ? Object.assign({}, callbacks, {
+            onSuccess: (
+              response: any,
+              stats: any,
+              ctx: any,
+              networkDetails: any
+            ) => {
+              const frag = (ctx && ctx.frag) || context.frag;
+              const data = response && response.data;
+              if (
+                frag &&
+                data instanceof ArrayBuffer &&
+                data.byteLength > 0
+              ) {
+                try {
+                  onFragPayload(frag, data);
+                } catch {
+                  // Never disrupt main fragment loading
+                }
+              }
+              callbacks.onSuccess(response, stats, ctx, networkDetails);
+            },
+          })
+        : callbacks;
+
+    return inner.load(context, config, wrappedCallbacks);
+  };
+
+  MainFragCaptureLoader.prototype.abort = function (this: any) {
+    if (this._inner && typeof this._inner.abort === "function") {
+      this._inner.abort();
+    }
+  };
+
+  MainFragCaptureLoader.prototype.destroy = function (this: any) {
+    if (this._inner && typeof this._inner.destroy === "function") {
+      this._inner.destroy();
+    }
+  };
+
+  MainFragCaptureLoader.prototype.getCacheAge = function (this: any) {
+    if (this._inner && typeof this._inner.getCacheAge === "function") {
+      return this._inner.getCacheAge();
+    }
+    return null;
+  };
+
+  MainFragCaptureLoader.prototype.getResponseHeader = function (
+    this: any,
+    name: string
+  ) {
+    if (this._inner && typeof this._inner.getResponseHeader === "function") {
+      return this._inner.getResponseHeader(name);
+    }
+    return null;
+  };
+
+  return MainFragCaptureLoader;
+}
+
+/**
  * Lazy-loads the standalone Hls.js ES5 bundle when standard MSE playback is
  * available, skipping mobile Safari/iOS where native HLS is used.
  */
@@ -254,6 +370,7 @@ export function preloadHlsLibrary(): Promise<typeof HlsType | null> {
 
 export interface HlsPlayerOptions {
   src: string;
+  proxyAuth?: string;
   initialTime?: number;
   isAnimation?: boolean;
   danmakuEnabled?: boolean;
@@ -264,8 +381,10 @@ export interface HlsPlayerOptions {
   onTimeUpdate?: (currentTime: number, duration: number) => void;
   onPersistProgress?: (currentTime: number, duration: number) => void;
   onEnded?: () => void;
-  onError?: () => void;
+  onError?: (info?: { established?: boolean }) => void;
   onQualityDetected?: (quality: string) => void;
+  hasNextEpisode?: () => boolean;
+  onNextEpisode?: () => void;
 }
 
 export interface HlsPlayerController {
@@ -275,6 +394,7 @@ export interface HlsPlayerController {
   setUpscaleAnimation: (isAnimation: boolean) => void;
   setDanmakuEnabled: (enabled: boolean) => void;
   setDanmakuComments: (comments: DanmakuTuple[]) => void;
+  syncControls: () => void;
 }
 
 export function createHlsPlayer(
@@ -310,6 +430,7 @@ export function createHlsPlayer(
   let upscaler: VideoUpscalerController | null = null;
   let danmaku: DanmakuOverlayController | null = null;
   let seekPreview: SeekPreviewController | null = null;
+  let surround: SurroundUpmixerController | null = null;
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
   const desktopUpscale = isDesktopUpscaleSupported();
@@ -325,6 +446,13 @@ export function createHlsPlayer(
   let playbackGen = 0;
   let pendingSeek = options.initialTime ?? 0;
   let initialSeekApplied = false;
+  let playbackEstablished = false;
+  let watchedProgressSec = 0;
+  let lastTrackedTime = -1;
+  let continuousPlayStartMs = 0;
+  let networkErrorRetries = 0;
+  let mediaErrorRetries = 0;
+  let networkRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const normalizedSrc = normalizeStreamUrl(options.src);
   const allowProxyFallback = options.allowProxyFallback !== false;
@@ -350,15 +478,19 @@ export function createHlsPlayer(
 
   const getEffectiveSrc = () => {
     if (useBackupProxy) {
-      const backupUrl = getBackupVodProxyUrl(normalizedSrc, "manifest");
+      const backupUrl = getBackupVodProxyUrl(
+        normalizedSrc,
+        "manifest",
+        options.proxyAuth
+      );
       if (backupUrl) return backupUrl;
     }
     if ((useManifestProxy || useHttpManifestProxy) && !isMp4) {
-      return buildVodProxyUrl(normalizedSrc, "manifest");
+      return buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth);
     }
     if (isHttpOnHttps) {
       return allowProxyFallback && !isMp4
-        ? buildVodProxyUrl(normalizedSrc, "manifest")
+        ? buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
         : normalizedSrc.replace(/^http:\/\//i, "https://");
     }
     return normalizedSrc;
@@ -614,11 +746,21 @@ export function createHlsPlayer(
     seekPreview = createSeekPreview({
       mainVideo: video,
       getHls: () => hls,
+      isUpscaleActive: () => isUpscaleMode,
       onStateChange: (state) => {
         controls?.setSeekPreviewState(state);
       },
     });
   }
+
+  surround = createSurroundUpmixer({
+    video,
+    isMseActive: () => !isMp4 && hls !== null,
+    initialEnabled: readSurroundPreference(),
+    onStateChange: () => {
+      controls?.syncState();
+    },
+  });
 
   controls = createPlayerControls({
     container,
@@ -627,6 +769,11 @@ export function createHlsPlayer(
     canUpscale: Boolean(upscaler),
     isUpscaleActive: () => isUpscaleMode,
     onToggleUpscale: toggleUpscale,
+    getSurroundChannels: () => surround?.getTargetChannels() || 0,
+    isSurroundActive: () => Boolean(surround?.isEnabled()),
+    onToggleSurround: () => {
+      surround?.toggle();
+    },
     isDanmakuAllowed: () =>
       options.isDanmakuAllowed ? options.isDanmakuAllowed() : desktopDanmaku,
     isDanmakuActive: () => danmakuActive,
@@ -639,6 +786,8 @@ export function createHlsPlayer(
         getFullscreenElement() || (video as any).webkitDisplayingFullscreen
       ),
     onToggleFullscreen: toggleNormalFullscreen,
+    hasNextEpisode: options.hasNextEpisode,
+    onNextEpisode: options.onNextEpisode,
     isSeekPreviewAvailable: () => Boolean(seekPreview?.isAvailable()),
     onSeekPreviewHover: (timeSec) => {
       seekPreview?.requestPreview(timeSec);
@@ -706,11 +855,38 @@ export function createHlsPlayer(
         ) {
           pendingSeek = 0;
         }
+        if (!video.paused && !video.seeking && video.readyState >= 3) {
+          if (lastTrackedTime >= 0) {
+            const dt = video.currentTime - lastTrackedTime;
+            if (dt > 0 && dt < 2.5) {
+              watchedProgressSec += dt;
+            }
+          }
+          lastTrackedTime = video.currentTime;
+          if (!playbackEstablished && watchedProgressSec >= 4) {
+            playbackEstablished = true;
+          }
+          if (continuousPlayStartMs === 0) {
+            continuousPlayStartMs = Date.now();
+          } else if (Date.now() - continuousPlayStartMs >= 30_000) {
+            networkErrorRetries = 0;
+            mediaErrorRetries = 0;
+            continuousPlayStartMs = Date.now();
+          }
+        }
         options.onTimeUpdate?.(video.currentTime, video.duration || 0);
       }
     },
     { signal }
   );
+  const resetTrackingSegment = () => {
+    lastTrackedTime = -1;
+    continuousPlayStartMs = 0;
+  };
+  video.addEventListener("pause", resetTrackingSegment, { signal });
+  video.addEventListener("waiting", resetTrackingSegment, { signal });
+  video.addEventListener("seeking", resetTrackingSegment, { signal });
+  video.addEventListener("stalled", resetTrackingSegment, { signal });
   video.addEventListener(
     "error",
     () => {
@@ -745,7 +921,7 @@ export function createHlsPlayer(
         !isMp4 &&
         !alreadyProxied &&
         video.canPlayType("application/vnd.apple.mpegurl") &&
-        getBackupVodProxyUrl(normalizedSrc)
+        getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
       ) {
         triedBackupManifest = true;
         pendingSeek = video.currentTime || pendingSeek;
@@ -754,13 +930,21 @@ export function createHlsPlayer(
         useManifestProxy = false;
         void startPlayback();
       } else {
-        options.onError?.();
+        options.onError?.({ established: playbackEstablished });
       }
     },
     { signal }
   );
 
+  const clearNetworkRetryTimer = () => {
+    if (networkRetryTimer !== null) {
+      clearTimeout(networkRetryTimer);
+      networkRetryTimer = null;
+    }
+  };
+
   const destroyHlsInstance = () => {
+    clearNetworkRetryTimer();
     seekPreview?.reset();
     if (hls) {
       try {
@@ -780,15 +964,19 @@ export function createHlsPlayer(
     if (destroyed || !normalizedSrc) return;
     const gen = ++playbackGen;
     initialSeekApplied = false;
+    playbackEstablished = false;
+    watchedProgressSec = 0;
+    lastTrackedTime = -1;
+    continuousPlayStartMs = 0;
+    networkErrorRetries = 0;
+    mediaErrorRetries = 0;
     destroyHlsInstance();
     const effectiveSrc = getEffectiveSrc();
 
     if (isMp4) {
-      const resolvedSrc = effectiveSrc.includes("/api/vod/proxy")
-        ? await signVodProxyUrl(effectiveSrc, signal)
-        : effectiveSrc;
+      surround?.onPlaybackSourceChanged();
       if (destroyed || gen !== playbackGen) return;
-      video.src = resolvedSrc;
+      video.src = effectiveSrc;
       if (typeof video.load === "function") {
         video.load();
       }
@@ -810,8 +998,13 @@ export function createHlsPlayer(
     if (destroyed || gen !== playbackGen) return;
 
     if (Hls && Hls.isSupported()) {
-      let mediaErrorRetries = 0;
       const pLoader = createAdFilterPlaylistLoader(Hls);
+      const fLoader = seekPreview
+        ? createMainFragCaptureLoader(Hls, (frag, payload) => {
+            if (destroyed || gen !== playbackGen) return;
+            seekPreview?.onMainFragLoaded(frag, payload);
+          })
+        : undefined;
       // NOTE: DO NOT raise buffer limits; capped for low-RAM Smart TVs (Samsung Tizen 4.0) to avoid OOM crashes.
       hls = new Hls({
         enableWorker: true,
@@ -823,6 +1016,7 @@ export function createHlsPlayer(
         startFragPrefetch: true,
         testBandwidth: false,
         ...(pLoader ? { pLoader } : {}),
+        ...(fLoader ? { fLoader } : {}),
         manifestLoadPolicy: {
           default: {
             maxTimeToFirstByteMs: 8000,
@@ -859,6 +1053,7 @@ export function createHlsPlayer(
 
       hls.loadSource(effectiveSrc);
       hls.attachMedia(video);
+      surround?.onPlaybackSourceChanged();
 
       if (seekPreview) {
         hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
@@ -879,6 +1074,8 @@ export function createHlsPlayer(
 
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (destroyed || gen !== playbackGen || !data.fatal) return;
+        continuousPlayStartMs = 0;
+        lastTrackedTime = -1;
         if (
           data.type === Hls.ErrorTypes.NETWORK_ERROR &&
           data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR &&
@@ -899,13 +1096,36 @@ export function createHlsPlayer(
           !useBackupProxy &&
           !triedBackupProxy &&
           !isBackupApiActive() &&
-          getBackupVodProxyUrl(normalizedSrc, "manifest")
+          getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
         ) {
           pendingSeek = video.currentTime || pendingSeek;
           destroyHlsInstance();
           triedBackupProxy = true;
           useBackupProxy = true;
           void startPlayback();
+        } else if (
+          playbackEstablished &&
+          data.type === Hls.ErrorTypes.NETWORK_ERROR &&
+          (data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT)
+        ) {
+          if (networkErrorRetries < 3) {
+            const delays = [800, 2000, 4000];
+            const delayMs = delays[networkErrorRetries] ?? 4000;
+            networkErrorRetries++;
+            clearNetworkRetryTimer();
+            networkRetryTimer = setTimeout(() => {
+              networkRetryTimer = null;
+              if (!destroyed && gen === playbackGen && hls) {
+                hls.startLoad();
+              }
+            }, delayMs);
+          } else {
+            destroyHlsInstance();
+            options.onError?.({ established: playbackEstablished });
+          }
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           mediaErrorRetries++;
           if (mediaErrorRetries === 1) {
@@ -917,30 +1137,28 @@ export function createHlsPlayer(
             hls?.recoverMediaError();
           } else {
             destroyHlsInstance();
-            options.onError?.();
+            options.onError?.({ established: playbackEstablished });
           }
         } else {
           destroyHlsInstance();
-          options.onError?.();
+          options.onError?.({ established: playbackEstablished });
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      surround?.onPlaybackSourceChanged();
       const backupManifestUrl = useBackupManifest
-        ? getBackupVodProxyUrl(normalizedSrc)
+        ? getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
         : null;
       if (useDirectNativeHls) {
         triedDirectNative = true;
       }
-      const rawNativeSrc = useDirectNativeHls
+      const resolvedNativeSrc = useDirectNativeHls
         ? normalizedSrc
         : backupManifestUrl
         ? backupManifestUrl
         : useManifestProxy || alreadyProxied
         ? effectiveSrc
-        : buildVodProxyUrl(normalizedSrc, "manifest");
-      const resolvedNativeSrc = rawNativeSrc.includes("/api/vod/proxy")
-        ? await signVodProxyUrl(rawNativeSrc, signal)
-        : rawNativeSrc;
+        : buildVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth);
       if (destroyed || gen !== playbackGen) return;
       video.src = resolvedNativeSrc;
       if (typeof video.load === "function") {
@@ -956,7 +1174,7 @@ export function createHlsPlayer(
         { once: true, signal }
       );
     } else {
-      options.onError?.();
+      options.onError?.({ established: playbackEstablished });
     }
   };
 
@@ -1173,6 +1391,10 @@ export function createHlsPlayer(
       if (destroyed) return;
       danmaku?.setComments(nextComments);
     },
+    syncControls() {
+      if (destroyed) return;
+      controls?.syncState();
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -1187,6 +1409,8 @@ export function createHlsPlayer(
       danmaku = null;
       seekPreview?.destroy();
       seekPreview = null;
+      surround?.destroy();
+      surround = null;
       upscaler?.destroy();
       upscaler = null;
       container.classList.remove("is-upscaling", "is-controls-visible");

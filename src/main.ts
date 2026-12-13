@@ -1,5 +1,10 @@
 import "./polyfills";
 import "./index.css";
+import {
+  openBookmarkModal,
+  shouldShowBookmarkModal,
+  type BookmarkModalController,
+} from "./components/BookmarkModal";
 import { getLang, setLang, t, type I18nKey, type UiLang } from "./i18n";
 import { icons } from "./icons";
 import { initRouter, remountCurrentRoute } from "./router";
@@ -102,6 +107,7 @@ function getSpatialCandidates(): HTMLElement[] {
   const scope: ParentNode =
     document.querySelector(".modal-backdrop") ||
     document.querySelector(".episodes-popover") ||
+    document.querySelector(".now-playing-popover:not([hidden])") ||
     document.querySelector(".pctrl-menu:not([hidden])") ||
     document;
 
@@ -225,6 +231,7 @@ function attachSpatialNavigation() {
       if (
         !document.querySelector(".modal-backdrop") &&
         !document.querySelector(".episodes-popover") &&
+        !document.querySelector(".now-playing-popover:not([hidden])") &&
         window.location.pathname.startsWith("/player/")
       ) {
         const backBtn = document.querySelector<HTMLElement>(".back-btn");
@@ -267,7 +274,9 @@ function attachSpatialNavigation() {
     if (
       (dir === "left" || dir === "right") &&
       (!active || active === document.body) &&
-      !document.querySelector(".modal-backdrop, .episodes-popover") &&
+      !document.querySelector(
+        ".modal-backdrop, .episodes-popover, .now-playing-popover:not([hidden])"
+      ) &&
       document.querySelector(".player-video-wrap video")
     ) {
       return;
@@ -402,6 +411,8 @@ function bootstrap() {
   let currentPath = window.location.pathname || "/";
   let navInitialized = false;
   let dragSuppressUntil = 0;
+  let bookmarkModalTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeBookmarkModal: BookmarkModalController | null = null;
   const langBtns = new Map<UiLang, HTMLButtonElement>();
 
   const applyLanguage = (nextLang: UiLang) => {
@@ -555,7 +566,15 @@ function bootstrap() {
 
   initRouter(mainStage, (pathname) => {
     currentPath = pathname;
+    if (bookmarkModalTimer !== null) {
+      clearTimeout(bookmarkModalTimer);
+      bookmarkModalTimer = null;
+    }
     if (pathname.startsWith("/player/")) {
+      if (activeBookmarkModal) {
+        activeBookmarkModal.destroy();
+        activeBookmarkModal = null;
+      }
       const active = document.activeElement;
       if (
         active instanceof HTMLInputElement ||
@@ -565,6 +584,21 @@ function bootstrap() {
       }
       window.scrollTo(0, 0);
       setTimeout(handleViewportSync, 300);
+    } else if (!activeBookmarkModal && shouldShowBookmarkModal(pathname)) {
+      bookmarkModalTimer = setTimeout(() => {
+        bookmarkModalTimer = null;
+        if (
+          currentPath.startsWith("/player/") ||
+          activeBookmarkModal ||
+          document.querySelector(".modal-backdrop") ||
+          !shouldShowBookmarkModal(currentPath)
+        ) {
+          return;
+        }
+        activeBookmarkModal = openBookmarkModal(() => {
+          activeBookmarkModal = null;
+        });
+      }, 500);
     }
     updateBottomNav(navInitialized);
     navInitialized = true;
