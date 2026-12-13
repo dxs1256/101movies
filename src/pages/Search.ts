@@ -1,4 +1,9 @@
 import { api } from "../api";
+import { hasPendingBrowseFocus, tryRestoreBrowseFocus } from "../browseFocus";
+import {
+  BOOKMARK_PAGE_HOST,
+  BOOKMARK_PAGE_URL,
+} from "../components/BookmarkModal";
 import { createMediaCard } from "../components/MediaCard";
 import { t } from "../i18n";
 import { icons } from "../icons";
@@ -11,11 +16,14 @@ import {
   attachHorizontalSwipe,
   attachWheelPagination,
   cn,
+  copyTextWithFallback,
   escapeHtml,
   observeResponsiveGrid,
   renderSkeletonCards,
 } from "../utils";
 import type { ViewCleanup } from "./Home";
+
+const CONTACT_EMAIL = "helloworld.sandbox875@passinbox.com";
 
 interface PulseStats {
   views: number;
@@ -42,39 +50,6 @@ function formatCompactParts(val: number): { num: string; unit: string } {
     };
   }
   return { num: String(n), unit: "" };
-}
-
-function copyTextWithFallback(text: string): Promise<boolean> {
-  if (
-    typeof navigator !== "undefined" &&
-    navigator.clipboard &&
-    typeof navigator.clipboard.writeText === "function"
-  ) {
-    return navigator.clipboard
-      .writeText(text)
-      .then(() => true)
-      .catch(() => fallbackExecCopy(text));
-  }
-  return Promise.resolve(fallbackExecCopy(text));
-}
-
-function fallbackExecCopy(text: string): boolean {
-  if (typeof document === "undefined") return false;
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    ta.style.left = "-9999px";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return Boolean(ok);
-  } catch {
-    return false;
-  }
 }
 
 export function mount(container: HTMLElement): ViewCleanup {
@@ -461,6 +436,7 @@ export function mount(container: HTMLElement): ViewCleanup {
       appendGridPlaceholders(frag, placeholderCount);
       grid.appendChild(frag);
       stage.replaceChildren(grid);
+      tryRestoreBrowseFocus(grid);
       return;
     }
 
@@ -477,6 +453,9 @@ export function mount(container: HTMLElement): ViewCleanup {
         t("search.noResultsTitle", { query: trimmed })
       )}</p><p class="empty-state-desc">${escapeHtml(t("search.noResultsDesc"))}</p>`;
     } else {
+      const emptyStack = document.createElement("div");
+      emptyStack.className = "search-empty-stack";
+
       const pulseWrap = document.createElement("div");
       pulseWrap.className = "search-pulse-card";
 
@@ -533,9 +512,79 @@ export function mount(container: HTMLElement): ViewCleanup {
         pulseWrap.append(header, metricsRow);
       }
 
-      if (pulseWrap.childElementCount > 0) {
-        emptyWrap.appendChild(pulseWrap);
-      }
+      const contactBtn = document.createElement("button");
+      contactBtn.type = "button";
+      contactBtn.className = "search-contact-btn";
+      contactBtn.setAttribute("aria-label", t("search.copyEmailAria"));
+      contactBtn.title = t("search.copyEmailAria");
+      contactBtn.tabIndex = 0;
+
+      const contactMain = document.createElement("span");
+      contactMain.className = "search-contact-main";
+      contactMain.innerHTML = icons.mail("search-contact-icon", 16);
+
+      const contactText = document.createElement("span");
+      contactText.className = "search-contact-text";
+      contactText.textContent = CONTACT_EMAIL;
+      contactMain.appendChild(contactText);
+
+      const copyInner = document.createElement("span");
+      copyInner.className = "search-copy-btn-inner";
+      copyInner.innerHTML = icons.copy("", 16);
+
+      contactBtn.append(contactMain, copyInner);
+
+      contactBtn.addEventListener("click", () => {
+        void copyTextWithFallback(CONTACT_EMAIL).then((ok) => {
+          if (!ok || signal.aborted) return;
+          contactBtn.classList.add("is-copied");
+          contactBtn.setAttribute("aria-label", t("search.copied"));
+          contactBtn.title = t("search.copied");
+          contactText.textContent = t("search.copied");
+          copyInner.innerHTML = icons.check("", 16);
+          if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+          copyFeedbackTimer = setTimeout(() => {
+            copyFeedbackTimer = null;
+            if (signal.aborted) return;
+            contactBtn.classList.remove("is-copied");
+            contactBtn.setAttribute("aria-label", t("search.copyEmailAria"));
+            contactBtn.title = t("search.copyEmailAria");
+            contactText.textContent = CONTACT_EMAIL;
+            copyInner.innerHTML = icons.copy("", 16);
+          }, 1800);
+        });
+      });
+
+      const guideLink = document.createElement("a");
+      guideLink.className = "search-contact-btn search-guide-link";
+      guideLink.href = BOOKMARK_PAGE_URL;
+      guideLink.target = "_blank";
+      guideLink.rel = "noopener noreferrer";
+      guideLink.tabIndex = 0;
+      guideLink.setAttribute("aria-label", t("search.bookmarkAria"));
+      guideLink.title = t("search.bookmarkAria");
+
+      const guideMain = document.createElement("span");
+      guideMain.className = "search-contact-main";
+      guideMain.innerHTML = icons.compass("search-contact-icon", 16);
+
+      const guideText = document.createElement("span");
+      guideText.className = "search-contact-text";
+      guideText.textContent = BOOKMARK_PAGE_HOST;
+      guideMain.appendChild(guideText);
+
+      const guideBadge = document.createElement("span");
+      guideBadge.className = "search-guide-badge-inner";
+      guideBadge.innerHTML = `<span>${escapeHtml(
+        t("search.bookmarkBadge")
+      )}</span>${icons.externalLink("search-guide-ext-icon", 12)}`;
+
+      guideLink.append(guideMain, guideBadge);
+
+      pulseWrap.append(contactBtn, guideLink);
+      emptyStack.appendChild(pulseWrap);
+
+      emptyWrap.appendChild(emptyStack);
     }
     stage.replaceChildren(emptyWrap);
   }
@@ -579,7 +628,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   }
 
   // Auto-focus empty search input on mount without scrolling container
-  if (query.trim().length === 0 && results.length === 0) {
+  if (query.trim().length === 0 && results.length === 0 && !hasPendingBrowseFocus()) {
     focusInputWithoutScroll();
   }
 
