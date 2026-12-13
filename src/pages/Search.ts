@@ -1,8 +1,6 @@
 import { api } from "../api";
 import { hasPendingBrowseFocus, tryRestoreBrowseFocus } from "../browseFocus";
 import {
-  BOOKMARK_PAGE_HOST,
-  BOOKMARK_PAGE_URL,
 } from "../components/BookmarkModal";
 import { createMediaCard } from "../components/MediaCard";
 import { t } from "../i18n";
@@ -555,33 +553,7 @@ export function mount(container: HTMLElement): ViewCleanup {
         });
       });
 
-      const guideLink = document.createElement("a");
-      guideLink.className = "search-contact-btn search-guide-link";
-      guideLink.href = BOOKMARK_PAGE_URL;
-      guideLink.target = "_blank";
-      guideLink.rel = "noopener noreferrer";
-      guideLink.tabIndex = 0;
-      guideLink.setAttribute("aria-label", t("search.bookmarkAria"));
-      guideLink.title = t("search.bookmarkAria");
-
-      const guideMain = document.createElement("span");
-      guideMain.className = "search-contact-main";
-      guideMain.innerHTML = icons.compass("search-contact-icon", 16);
-
-      const guideText = document.createElement("span");
-      guideText.className = "search-contact-text";
-      guideText.textContent = BOOKMARK_PAGE_HOST;
-      guideMain.appendChild(guideText);
-
-      const guideBadge = document.createElement("span");
-      guideBadge.className = "search-guide-badge-inner";
-      guideBadge.innerHTML = `<span>${escapeHtml(
-        t("search.bookmarkBadge")
-      )}</span>${icons.externalLink("search-guide-ext-icon", 12)}`;
-
-      guideLink.append(guideMain, guideBadge);
-
-      pulseWrap.append(contactBtn, guideLink);
+      pulseWrap.append(contactBtn);
       emptyStack.appendChild(pulseWrap);
 
       emptyWrap.appendChild(emptyStack);
