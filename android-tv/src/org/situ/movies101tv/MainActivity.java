@@ -3,6 +3,8 @@ package org.situ.movies101tv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -20,6 +22,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -158,6 +161,8 @@ public class MainActivity extends Activity {
         int initialScalePct = Math.max(25, Math.round((physicalWidthPx * 100f) / TARGET_TV_CSS_WIDTH));
         webView.setInitialScale(initialScalePct);
 
+        webView.addJavascriptInterface(new TvAppBridge(), "TvAppBridge");
+
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -275,6 +280,35 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /** Exposes the installed APK version to the web UI for update checks. */
+    public class TvAppBridge {
+
+        @JavascriptInterface
+        public String getVersionName() {
+            try {
+                PackageInfo info = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0);
+                return info.versionName != null ? info.versionName : "";
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public int getVersionCode() {
+            try {
+                PackageInfo info = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    return (int) info.getLongVersionCode();
+                }
+                return info.versionCode;
+            } catch (PackageManager.NameNotFoundException e) {
+                return 0;
+            }
+        }
     }
 
     private LinearLayout buildErrorOverlay() {
