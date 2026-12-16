@@ -226,23 +226,6 @@ function attachSpatialNavigation() {
 
     const active = document.activeElement as HTMLElement | null;
 
-    // Handle Tizen TV Remote Return / Back button on player page when overlays are closed
-    if (e.keyCode === 10009 || e.key === "XF86Back") {
-      if (
-        !document.querySelector(".modal-backdrop") &&
-        !document.querySelector(".episodes-popover") &&
-        !document.querySelector(".now-playing-popover:not([hidden])") &&
-        window.location.pathname.startsWith("/player/")
-      ) {
-        const backBtn = document.querySelector<HTMLElement>(".back-btn");
-        if (backBtn) {
-          e.preventDefault();
-          backBtn.click();
-          return;
-        }
-      }
-    }
-
     // Do not hijack video shortcuts when focused inside active player or fullscreen
     if (
       document.fullscreenElement ||
@@ -299,9 +282,11 @@ function attachSpatialNavigation() {
 
     if (!active || active === document.body || !candidates.includes(active)) {
       e.preventDefault();
+      const navActive = document.querySelector<HTMLElement>(".bottom-nav-link.is-active");
+      const firstCard = document.querySelector<HTMLElement>(".media-card");
       const initial =
-        document.querySelector<HTMLElement>(".bottom-nav-link.is-active") ||
-        document.querySelector<HTMLElement>(".media-card") ||
+        (navActive && candidates.includes(navActive) ? navActive : null) ||
+        (firstCard && candidates.includes(firstCard) ? firstCard : null) ||
         candidates[0];
       initial?.focus({ preventScroll: true });
       return;
