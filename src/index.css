@@ -2348,6 +2348,105 @@ svg {
   flex-shrink: 0;
 }
 
+.search-tv-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.search-tv-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.search-tv-version {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #ffffff;
+  letter-spacing: 0.005em;
+}
+
+.search-tv-date {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.search-tv-local {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.search-tv-status {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.search-tv-status.is-update {
+  font-weight: 500;
+  color: #4ade80;
+}
+
+.search-tv-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.search-tv-check-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+  background-color: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 180ms ease, color 180ms ease,
+    border-color 180ms ease;
+}
+
+.search-tv-check-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .search-tv-check-btn:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #ffffff;
+  }
+}
+
+.search-tv-check-btn:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  color: #ffffff;
+}
+
+.search-tv-source-count {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.42);
+  white-space: nowrap;
+}
+
+.search-tv-feedback {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.search-guide-link.is-update .search-guide-badge-inner {
+  opacity: 1;
+  color: #4ade80;
+}
+
 @media (hover: hover) {
   .search-guide-link:hover .search-guide-badge-inner {
     opacity: 1;
