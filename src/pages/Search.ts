@@ -44,9 +44,10 @@ declare global {
 interface TvReleaseInfo {
   version: string;
   date: string;
+  size: number;
 }
 
-const TV_RELEASE_CACHE_KEY = "tv_latest_release_cache_v1";
+const TV_RELEASE_CACHE_KEY = "tv_latest_release_cache_v2";
 const TV_RELEASE_CACHE_TTL_MS = 60 * 60 * 1000;
 const TV_RELEASE_API_URL =
   "https://api.github.com/repos/dxs1256/101movies/releases/latest";
@@ -58,6 +59,7 @@ function readTvReleaseCache(): { info: TvReleaseInfo; fresh: boolean } | null {
     const parsed = JSON.parse(raw) as {
       version?: unknown;
       date?: unknown;
+      size?: unknown;
       ts?: unknown;
     };
     if (
@@ -66,9 +68,12 @@ function readTvReleaseCache(): { info: TvReleaseInfo; fresh: boolean } | null {
     ) {
       return null;
     }
+    const size =
+      typeof parsed.size === "number" && parsed.size > 0 ? parsed.size : 0;
     const info: TvReleaseInfo = {
       version: parsed.version,
       date: typeof parsed.date === "string" ? parsed.date : "",
+      size,
     };
     const ts = typeof parsed.ts === "number" ? parsed.ts : 0;
     return { info, fresh: Date.now() - ts < TV_RELEASE_CACHE_TTL_MS };
@@ -98,6 +103,7 @@ async function fetchTvRelease(force: boolean): Promise<boolean> {
     const data = (await res.json().catch(() => null)) as {
       tag_name?: unknown;
       published_at?: unknown;
+      assets?: unknown;
     } | null;
     const tag = typeof data?.tag_name === "string" ? data.tag_name : "";
     const version = tag.replace(/^tv-v/i, "").replace(/^v/i, "");
@@ -106,11 +112,27 @@ async function fetchTvRelease(force: boolean): Promise<boolean> {
       typeof data?.published_at === "string"
         ? data.published_at.slice(0, 10)
         : "";
-    cachedTvRelease = { version, date };
+    let size = 0;
+    if (Array.isArray(data?.assets)) {
+      for (const asset of data.assets as Array<{
+        name?: unknown;
+        size?: unknown;
+      }>) {
+        if (
+          asset?.name === "101movies-tv.apk" &&
+          typeof asset.size === "number" &&
+          asset.size > 0
+        ) {
+          size = asset.size;
+          break;
+        }
+      }
+    }
+    cachedTvRelease = { version, date, size };
     try {
       localStorage.setItem(
         TV_RELEASE_CACHE_KEY,
-        JSON.stringify({ version, date, ts: Date.now() })
+        JSON.stringify({ version, date, size, ts: Date.now() })
       );
     } catch {}
     return true;
@@ -128,6 +150,15 @@ function compareVersions(a: string, b: string): number {
     if (diff !== 0) return diff;
   }
   return 0;
+}
+
+function formatApkSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  const kb = bytes / 1024;
+  if (kb >= 1024) {
+    return `${(kb / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
+  }
+  return `${Math.max(1, Math.round(kb))} KB`;
 }
 
 function getLocalTvVersion(): string | null {
@@ -214,8 +245,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   let gridRenderAbort: AbortController | null = null;
   let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-  let tvInfoEl: HTMLElement | null = null;
-  let tvAppLinkEl: HTMLAnchorElement | null = null;
+  let tvCardEl: HTMLElement | null = null;
   let tvChecking = false;
   let tvCheckFeedback: string | null = null;
   let tvCheckFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -227,58 +257,116 @@ export function mount(container: HTMLElement): ViewCleanup {
   }
 
   function paintTvInfo() {
-    if (tvAppLinkEl) {
-      tvAppLinkEl.classList.toggle("is-update", tvUpdateAvailable());
-    }
-    if (!tvInfoEl) return;
+    if (!tvCardEl) return;
     const local = getLocalTvVersion();
     const release = cachedTvRelease;
     const updateAvailable = tvUpdateAvailable();
 
-    const rows: HTMLElement[] = [];
+    const head = document.createElement("div");
+    head.className = "search-tv-head";
+
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "search-tv-icon";
+    iconWrap.innerHTML = icons.tv("search-tv-icon-svg", 20);
+    head.appendChild(iconWrap);
+
+    const title = document.createElement("span");
+    title.className = "search-tv-title";
+    title.textContent = t("search.tvAppLabel");
+    head.appendChild(title);
 
     if (release) {
-      const versionRow = document.createElement("div");
-      versionRow.className = "search-tv-row";
-      const versionText = document.createElement("span");
-      versionText.className = "search-tv-version";
-      versionText.textContent = t("search.tvLatestVersion", {
-        version: release.version,
-      });
-      versionRow.appendChild(versionText);
-      if (release.date) {
-        const dateText = document.createElement("span");
-        dateText.className = "search-tv-date";
-        dateText.textContent = t("search.tvReleasedOn", {
-          date: release.date,
-        });
-        versionRow.appendChild(dateText);
-      }
-      rows.push(versionRow);
+      const badge = document.createElement("span");
+      badge.className = "search-tv-badge";
+      badge.textContent = `v${release.version}`;
+      head.appendChild(badge);
     }
 
-    if (local) {
-      const localRow = document.createElement("div");
-      localRow.className = "search-tv-row";
-      const localText = document.createElement("span");
-      localText.className = "search-tv-local";
-      localText.textContent = t("search.tvLocalVersion", { version: local });
-      localRow.appendChild(localText);
-      if (release) {
-        const statusText = document.createElement("span");
-        statusText.className = updateAvailable
-          ? "search-tv-status is-update"
-          : "search-tv-status";
-        statusText.textContent = updateAvailable
+    if (cachedSourceCount !== null && cachedSourceCount > 0) {
+      const sources = document.createElement("span");
+      sources.className = "search-tv-sources";
+      sources.textContent = t("search.sourceCount", {
+        count: cachedSourceCount,
+      });
+      head.appendChild(sources);
+    }
+
+    const metaParts: string[] = [];
+    if (release?.date) {
+      metaParts.push(t("search.tvReleasedOn", { date: release.date }));
+    }
+    if (release && release.size > 0) {
+      metaParts.push(formatApkSize(release.size));
+    }
+    metaParts.push(t("search.tvBigScreen"));
+    const meta = document.createElement("div");
+    meta.className = "search-tv-meta";
+    meta.textContent = metaParts.join(" · ");
+
+    const children: HTMLElement[] = [head, meta];
+
+    let statusText: string | null = null;
+    let statusKind: "update" | "ok" | "muted" = "ok";
+    if (tvChecking) {
+      statusText = t("search.tvChecking");
+      statusKind = "muted";
+    } else if (tvCheckFeedback) {
+      statusText = tvCheckFeedback;
+      statusKind =
+        tvCheckFeedback === t("search.tvCheckFailed")
+          ? "muted"
+          : updateAvailable
+            ? "update"
+            : "ok";
+    } else if (local && release) {
+      statusText = `${t("search.tvLocalVersion", { version: local })} · ${
+        updateAvailable
           ? t("search.tvUpdateAvailable")
-          : t("search.tvUpToDate");
-        localRow.appendChild(statusText);
-      }
-      rows.push(localRow);
+          : t("search.tvUpToDate")
+      }`;
+      statusKind = updateAvailable ? "update" : "ok";
+    } else if (local) {
+      statusText = t("search.tvLocalVersion", { version: local });
+    } else if (release) {
+      statusText = t("search.tvLatestVersion", { version: release.version });
+    }
+
+    if (statusText) {
+      const statusLine = document.createElement("div");
+      statusLine.className = "search-tv-status-line";
+      const dot = document.createElement("span");
+      dot.className =
+        statusKind === "muted" ? "search-tv-dot is-muted" : "search-tv-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const statusEl = document.createElement("span");
+      statusEl.className =
+        statusKind === "update"
+          ? "search-tv-status-text is-update"
+          : statusKind === "muted"
+            ? "search-tv-status-text is-muted"
+            : "search-tv-status-text";
+      statusEl.textContent = statusText;
+      statusLine.append(dot, statusEl);
+      children.push(statusLine);
     }
 
     const actionsRow = document.createElement("div");
     actionsRow.className = "search-tv-actions";
+
+    const downloadLink = document.createElement("a");
+    downloadLink.className = updateAvailable
+      ? "search-tv-download is-update"
+      : "search-tv-download";
+    downloadLink.href = "/downloads/101movies-tv.apk";
+    downloadLink.setAttribute("download", "101movies-tv.apk");
+    downloadLink.tabIndex = 0;
+    downloadLink.setAttribute("aria-label", t("search.tvAppAria"));
+    downloadLink.title = t("search.tvAppAria");
+    downloadLink.innerHTML = `${icons.download(
+      "search-tv-download-icon",
+      15
+    )}<span>${escapeHtml(t("search.tvAppBadge"))}</span>`;
+    actionsRow.appendChild(downloadLink);
 
     const checkBtn = document.createElement("button");
     checkBtn.type = "button";
@@ -292,24 +380,9 @@ export function mount(container: HTMLElement): ViewCleanup {
     });
     actionsRow.appendChild(checkBtn);
 
-    if (cachedSourceCount !== null && cachedSourceCount > 0) {
-      const countText = document.createElement("span");
-      countText.className = "search-tv-source-count";
-      countText.textContent = t("search.sourceCount", {
-        count: cachedSourceCount,
-      });
-      actionsRow.appendChild(countText);
-    }
-    rows.push(actionsRow);
+    children.push(actionsRow);
 
-    if (tvCheckFeedback) {
-      const feedback = document.createElement("div");
-      feedback.className = "search-tv-feedback";
-      feedback.textContent = tvCheckFeedback;
-      rows.push(feedback);
-    }
-
-    tvInfoEl.replaceChildren(...rows);
+    tvCardEl.replaceChildren(...children);
   }
 
   async function handleTvCheckUpdate() {
@@ -779,41 +852,14 @@ export function mount(container: HTMLElement): ViewCleanup {
 
         metricsRow.append(viewsStat, statDivider, visitorsStat);
         pulseWrap.append(header, metricsRow);
+        emptyStack.appendChild(pulseWrap);
       }
 
-      const tvInfoWrap = document.createElement("div");
-      tvInfoWrap.className = "search-tv-info";
-      tvInfoEl = tvInfoWrap;
-
-      const tvAppLink = document.createElement("a");
-      tvAppLinkEl = tvAppLink;
-      tvAppLink.className = "search-contact-btn search-guide-link";
-      tvAppLink.href = "/downloads/101movies-tv.apk";
-      tvAppLink.setAttribute("download", "101movies-tv.apk");
-      tvAppLink.tabIndex = 0;
-      tvAppLink.setAttribute("aria-label", t("search.tvAppAria"));
-      tvAppLink.title = t("search.tvAppAria");
-
-      const tvAppMain = document.createElement("span");
-      tvAppMain.className = "search-contact-main";
-      tvAppMain.innerHTML = icons.tv("search-contact-icon", 16);
-
-      const tvAppText = document.createElement("span");
-      tvAppText.className = "search-contact-text";
-      tvAppText.textContent = t("search.tvAppLabel");
-      tvAppMain.appendChild(tvAppText);
-
-      const tvAppBadge = document.createElement("span");
-      tvAppBadge.className = "search-guide-badge-inner";
-      tvAppBadge.innerHTML = `<span>${escapeHtml(
-        t("search.tvAppBadge")
-      )}</span>${icons.download("search-guide-ext-icon", 13)}`;
-
-      tvAppLink.append(tvAppMain, tvAppBadge);
-
-      pulseWrap.append(tvInfoWrap, tvAppLink);
+      const tvCard = document.createElement("div");
+      tvCard.className = "search-tv-card";
+      tvCardEl = tvCard;
+      emptyStack.appendChild(tvCard);
       paintTvInfo();
-      emptyStack.appendChild(pulseWrap);
 
       emptyWrap.appendChild(emptyStack);
     }
@@ -907,8 +953,7 @@ export function mount(container: HTMLElement): ViewCleanup {
         clearTimeout(tvCheckFeedbackTimer);
         tvCheckFeedbackTimer = null;
       }
-      tvInfoEl = null;
-      tvAppLinkEl = null;
+      tvCardEl = null;
       searchAbort?.abort();
       gridRenderAbort?.abort();
       container.replaceChildren();
