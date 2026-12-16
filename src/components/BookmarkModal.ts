@@ -30,6 +30,8 @@ function isBrowseRoute(pathname: string): boolean {
 }
 
 export function shouldShowBookmarkModal(pathname: string): boolean {
+  // Fork customization: never show the upstream bookmark promo modal.
+  return false;
   if (typeof window === "undefined" || dismissedInSession) return false;
   if (pathname.startsWith("/player/") || !isBrowseRoute(pathname)) return false;
   if (isPreviewGuideForced()) return true;

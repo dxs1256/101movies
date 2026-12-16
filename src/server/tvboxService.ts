@@ -152,7 +152,9 @@ function getPublicSourceId(site: VodSite, suffix = ""): string {
 }
 
 function getPublicSourceName(site: VodSite): string {
-  return `Server ${getPublicSourceNumber(site)}`;
+  const displayName =
+    typeof site.name === "string" ? site.name.trim() : "";
+  return displayName || `Server ${getPublicSourceNumber(site)}`;
 }
 
 function getSourceQualityTier(sourceId: string): number {

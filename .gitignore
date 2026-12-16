@@ -14,8 +14,6 @@ coverage/
 .agent/
 .agents/
 .tv-sim/
-.android-sdk/
-android-tv/build/
 AGENTS.md
 
 

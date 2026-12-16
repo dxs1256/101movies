@@ -7,7 +7,7 @@ const repoRoot = path.resolve(__dirname, "..");
 
 const APK_URL =
   process.env.TV_APK_URL ||
-  "https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk";
+  "https://github.com/dxs1256/101movies/releases/latest/download/101movies-tv.apk";
 const DIST_APK = path.join(repoRoot, "dist", "downloads", "101movies-tv.apk");
 const LOCAL_FALLBACK_APK = path.join(
   repoRoot,

@@ -1,8 +1,6 @@
 import { api } from "../api";
 import { hasPendingBrowseFocus, tryRestoreBrowseFocus } from "../browseFocus";
 import {
-  BOOKMARK_PAGE_HOST,
-  BOOKMARK_PAGE_URL,
 } from "../components/BookmarkModal";
 import { createMediaCard } from "../components/MediaCard";
 import { t } from "../i18n";
@@ -22,10 +20,7 @@ import {
   renderSkeletonCards,
 } from "../utils";
 import type { ViewCleanup } from "./Home";
-import authorNoteRaw from "../../NOTE.txt?raw";
 
-const CONTACT_EMAIL = "email@101movies.cc";
-const AUTHOR_NOTE = authorNoteRaw.trim();
 
 interface PulseStats {
   views: number;
@@ -36,6 +31,148 @@ let cachedSearchQuery = "";
 let cachedSearchResults: MediaItem[] = [];
 let cachedPulse: PulseStats | null = null;
 let pulseFetchStarted = false;
+
+declare global {
+  interface Window {
+    TvAppBridge?: {
+      getVersionName?: () => string;
+      getVersionCode?: () => number;
+    };
+  }
+}
+
+interface TvReleaseInfo {
+  version: string;
+  date: string;
+  size: number;
+}
+
+const TV_RELEASE_CACHE_KEY = "tv_latest_release_cache_v2";
+const TV_RELEASE_CACHE_TTL_MS = 60 * 60 * 1000;
+const TV_RELEASE_API_URL =
+  "https://api.github.com/repos/dxs1256/101movies/releases/latest";
+
+function readTvReleaseCache(): { info: TvReleaseInfo; fresh: boolean } | null {
+  try {
+    const raw = localStorage.getItem(TV_RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      version?: unknown;
+      date?: unknown;
+      size?: unknown;
+      ts?: unknown;
+    };
+    if (
+      typeof parsed.version !== "string" ||
+      !/^\d+\.\d+\.\d+/.test(parsed.version)
+    ) {
+      return null;
+    }
+    const size =
+      typeof parsed.size === "number" && parsed.size > 0 ? parsed.size : 0;
+    const info: TvReleaseInfo = {
+      version: parsed.version,
+      date: typeof parsed.date === "string" ? parsed.date : "",
+      size,
+    };
+    const ts = typeof parsed.ts === "number" ? parsed.ts : 0;
+    return { info, fresh: Date.now() - ts < TV_RELEASE_CACHE_TTL_MS };
+  } catch {
+    return null;
+  }
+}
+
+let cachedTvRelease: TvReleaseInfo | null =
+  readTvReleaseCache()?.info ?? null;
+let tvReleaseFetchStarted = false;
+let cachedSourceCount: number | null = null;
+let sourceCountFetchStarted = false;
+
+async function fetchTvRelease(force: boolean): Promise<boolean> {
+  const cached = readTvReleaseCache();
+  if (!force && cached?.fresh) {
+    cachedTvRelease = cached.info;
+    return true;
+  }
+  try {
+    const res = await fetch(TV_RELEASE_API_URL, {
+      headers: { Accept: "application/vnd.github+json" },
+      cache: force ? "no-store" : "default",
+    });
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => null)) as {
+      tag_name?: unknown;
+      published_at?: unknown;
+      assets?: unknown;
+    } | null;
+    const tag = typeof data?.tag_name === "string" ? data.tag_name : "";
+    const version = tag.replace(/^tv-v/i, "").replace(/^v/i, "");
+    if (!/^\d+\.\d+\.\d+/.test(version)) return false;
+    const date =
+      typeof data?.published_at === "string"
+        ? data.published_at.slice(0, 10)
+        : "";
+    let size = 0;
+    if (Array.isArray(data?.assets)) {
+      for (const asset of data.assets as Array<{
+        name?: unknown;
+        size?: unknown;
+      }>) {
+        if (
+          asset?.name === "101movies-tv.apk" &&
+          typeof asset.size === "number" &&
+          asset.size > 0
+        ) {
+          size = asset.size;
+          break;
+        }
+      }
+    }
+    cachedTvRelease = { version, date, size };
+    try {
+      localStorage.setItem(
+        TV_RELEASE_CACHE_KEY,
+        JSON.stringify({ version, date, size, ts: Date.now() })
+      );
+    } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function compareVersions(a: string, b: string): number {
+  const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function formatApkSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  const kb = bytes / 1024;
+  if (kb >= 1024) {
+    return `${(kb / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
+  }
+  return `${Math.max(1, Math.round(kb))} KB`;
+}
+
+function getLocalTvVersion(): string | null {
+  try {
+    const bridge =
+      typeof window !== "undefined" ? window.TvAppBridge : undefined;
+    const raw = bridge?.getVersionName?.();
+    if (typeof raw === "string") {
+      const v = raw.trim().replace(/^v/i, "");
+      if (/^\d+\.\d+/.test(v)) return v;
+    }
+  } catch {}
+  return null;
+}
 
 function formatCompactParts(val: number): { num: string; unit: string } {
   const n = Math.max(0, Math.round(val));
@@ -107,6 +244,174 @@ export function mount(container: HTMLElement): ViewCleanup {
   let searchAbort: AbortController | null = null;
   let gridRenderAbort: AbortController | null = null;
   let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+  let tvCardEl: HTMLElement | null = null;
+  let tvChecking = false;
+  let tvCheckFeedback: string | null = null;
+  let tvCheckFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function tvUpdateAvailable(): boolean {
+    const local = getLocalTvVersion();
+    if (!local || !cachedTvRelease) return false;
+    return compareVersions(cachedTvRelease.version, local) > 0;
+  }
+
+  function paintTvInfo() {
+    if (!tvCardEl) return;
+    const local = getLocalTvVersion();
+    const release = cachedTvRelease;
+    const updateAvailable = tvUpdateAvailable();
+
+    const head = document.createElement("div");
+    head.className = "search-tv-head";
+
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "search-tv-icon";
+    iconWrap.innerHTML = icons.tv("search-tv-icon-svg", 20);
+    head.appendChild(iconWrap);
+
+    const title = document.createElement("span");
+    title.className = "search-tv-title";
+    title.textContent = t("search.tvAppLabel");
+    head.appendChild(title);
+
+    if (release) {
+      const badge = document.createElement("span");
+      badge.className = "search-tv-badge";
+      badge.textContent = `v${release.version}`;
+      head.appendChild(badge);
+    }
+
+    if (cachedSourceCount !== null && cachedSourceCount > 0) {
+      const sources = document.createElement("span");
+      sources.className = "search-tv-sources";
+      sources.textContent = t("search.sourceCount", {
+        count: cachedSourceCount,
+      });
+      head.appendChild(sources);
+    }
+
+    const metaParts: string[] = [];
+    if (release?.date) {
+      metaParts.push(t("search.tvReleasedOn", { date: release.date }));
+    }
+    if (release && release.size > 0) {
+      metaParts.push(formatApkSize(release.size));
+    }
+    metaParts.push(t("search.tvBigScreen"));
+    const meta = document.createElement("div");
+    meta.className = "search-tv-meta";
+    meta.textContent = metaParts.join(" · ");
+
+    const children: HTMLElement[] = [head, meta];
+
+    let statusText: string | null = null;
+    let statusKind: "update" | "ok" | "muted" = "ok";
+    if (tvChecking) {
+      statusText = t("search.tvChecking");
+      statusKind = "muted";
+    } else if (tvCheckFeedback) {
+      statusText = tvCheckFeedback;
+      statusKind =
+        tvCheckFeedback === t("search.tvCheckFailed")
+          ? "muted"
+          : updateAvailable
+            ? "update"
+            : "ok";
+    } else if (local && release) {
+      statusText = `${t("search.tvLocalVersion", { version: local })} · ${
+        updateAvailable
+          ? t("search.tvUpdateAvailable")
+          : t("search.tvUpToDate")
+      }`;
+      statusKind = updateAvailable ? "update" : "ok";
+    } else if (local) {
+      statusText = t("search.tvLocalVersion", { version: local });
+    } else if (release) {
+      statusText = t("search.tvLatestVersion", { version: release.version });
+    }
+
+    if (statusText) {
+      const statusLine = document.createElement("div");
+      statusLine.className = "search-tv-status-line";
+      const dot = document.createElement("span");
+      dot.className =
+        statusKind === "muted" ? "search-tv-dot is-muted" : "search-tv-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const statusEl = document.createElement("span");
+      statusEl.className =
+        statusKind === "update"
+          ? "search-tv-status-text is-update"
+          : statusKind === "muted"
+            ? "search-tv-status-text is-muted"
+            : "search-tv-status-text";
+      statusEl.textContent = statusText;
+      statusLine.append(dot, statusEl);
+      children.push(statusLine);
+    }
+
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "search-tv-actions";
+
+    const downloadLink = document.createElement("a");
+    downloadLink.className = updateAvailable
+      ? "search-tv-download is-update"
+      : "search-tv-download";
+    downloadLink.href = "/downloads/101movies-tv.apk";
+    downloadLink.setAttribute("download", "101movies-tv.apk");
+    downloadLink.tabIndex = 0;
+    downloadLink.setAttribute("aria-label", t("search.tvAppAria"));
+    downloadLink.title = t("search.tvAppAria");
+    downloadLink.innerHTML = `${icons.download(
+      "search-tv-download-icon",
+      15
+    )}<span>${escapeHtml(t("search.tvAppBadge"))}</span>`;
+    actionsRow.appendChild(downloadLink);
+
+    const checkBtn = document.createElement("button");
+    checkBtn.type = "button";
+    checkBtn.className = "search-tv-check-btn";
+    checkBtn.disabled = tvChecking;
+    checkBtn.textContent = tvChecking
+      ? t("search.tvChecking")
+      : t("search.tvCheckUpdate");
+    checkBtn.addEventListener("click", () => {
+      void handleTvCheckUpdate();
+    });
+    actionsRow.appendChild(checkBtn);
+
+    children.push(actionsRow);
+
+    tvCardEl.replaceChildren(...children);
+  }
+
+  async function handleTvCheckUpdate() {
+    if (tvChecking) return;
+    tvChecking = true;
+    tvCheckFeedback = null;
+    paintTvInfo();
+    const ok = await fetchTvRelease(true);
+    tvChecking = false;
+    if (signal.aborted) return;
+    if (!ok) {
+      tvCheckFeedback = t("search.tvCheckFailed");
+    } else if (getLocalTvVersion()) {
+      tvCheckFeedback = tvUpdateAvailable()
+        ? t("search.tvUpdateAvailable")
+        : t("search.tvUpToDate");
+    } else if (cachedTvRelease) {
+      tvCheckFeedback = t("search.tvLatestVersion", {
+        version: cachedTvRelease.version,
+      });
+    }
+    paintTvInfo();
+    if (tvCheckFeedbackTimer) clearTimeout(tvCheckFeedbackTimer);
+    tvCheckFeedbackTimer = setTimeout(() => {
+      tvCheckFeedback = null;
+      tvCheckFeedbackTimer = null;
+      paintTvInfo();
+    }, 4000);
+  }
 
   let gridState = observeResponsiveGrid(
     false,
@@ -547,127 +852,46 @@ export function mount(container: HTMLElement): ViewCleanup {
 
         metricsRow.append(viewsStat, statDivider, visitorsStat);
         pulseWrap.append(header, metricsRow);
+        emptyStack.appendChild(pulseWrap);
       }
 
-      const contactBtn = document.createElement("button");
-      contactBtn.type = "button";
-      contactBtn.className = "search-contact-btn";
-      contactBtn.setAttribute("aria-label", t("search.copyEmailAria"));
-      contactBtn.title = t("search.copyEmailAria");
-      contactBtn.tabIndex = 0;
+      const tvCard = document.createElement("div");
+      tvCard.className = "search-tv-card";
+      tvCardEl = tvCard;
+      emptyStack.appendChild(tvCard);
+      paintTvInfo();
 
-      const contactMain = document.createElement("span");
-      contactMain.className = "search-contact-main";
-      contactMain.innerHTML = icons.mail("search-contact-icon", 16);
-
-      const contactText = document.createElement("span");
-      contactText.className = "search-contact-text";
-      contactText.textContent = CONTACT_EMAIL;
-      contactMain.appendChild(contactText);
-
-      const copyInner = document.createElement("span");
-      copyInner.className = "search-copy-btn-inner";
-      copyInner.innerHTML = icons.copy("", 16);
-
-      contactBtn.append(contactMain, copyInner);
-
-      contactBtn.addEventListener("click", () => {
-        void copyTextWithFallback(CONTACT_EMAIL).then((ok) => {
-          if (!ok || signal.aborted) return;
-          contactBtn.classList.add("is-copied");
-          contactBtn.setAttribute("aria-label", t("search.copied"));
-          contactBtn.title = t("search.copied");
-          contactText.textContent = t("search.copied");
-          copyInner.innerHTML = icons.check("", 16);
-          if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
-          copyFeedbackTimer = setTimeout(() => {
-            copyFeedbackTimer = null;
-            if (signal.aborted) return;
-            contactBtn.classList.remove("is-copied");
-            contactBtn.setAttribute("aria-label", t("search.copyEmailAria"));
-            contactBtn.title = t("search.copyEmailAria");
-            contactText.textContent = CONTACT_EMAIL;
-            copyInner.innerHTML = icons.copy("", 16);
-          }, 1800);
-        });
-      });
-
-      const guideLink = document.createElement("a");
-      guideLink.className = "search-contact-btn search-guide-link";
-      guideLink.href = BOOKMARK_PAGE_URL;
-      guideLink.target = "_blank";
-      guideLink.rel = "noopener noreferrer";
-      guideLink.tabIndex = 0;
-      guideLink.setAttribute("aria-label", t("search.bookmarkAria"));
-      guideLink.title = t("search.bookmarkAria");
-
-      const guideMain = document.createElement("span");
-      guideMain.className = "search-contact-main";
-      guideMain.innerHTML = icons.compass("search-contact-icon", 16);
-
-      const guideText = document.createElement("span");
-      guideText.className = "search-contact-text";
-      guideText.textContent = BOOKMARK_PAGE_HOST;
-      guideMain.appendChild(guideText);
-
-      const guideBadge = document.createElement("span");
-      guideBadge.className = "search-guide-badge-inner";
-      guideBadge.innerHTML = `<span>${escapeHtml(
-        t("search.bookmarkBadge")
-      )}</span>${icons.externalLink("search-guide-ext-icon", 12)}`;
-
-      guideLink.append(guideMain, guideBadge);
-
-      const tvAppLink = document.createElement("a");
-      tvAppLink.className = "search-contact-btn search-guide-link";
-      tvAppLink.href = "/downloads/101movies-tv.apk";
-      tvAppLink.setAttribute("download", "101movies-tv.apk");
-      tvAppLink.tabIndex = 0;
-      tvAppLink.setAttribute("aria-label", t("search.tvAppAria"));
-      tvAppLink.title = t("search.tvAppAria");
-
-      const tvAppMain = document.createElement("span");
-      tvAppMain.className = "search-contact-main";
-      tvAppMain.innerHTML = icons.tv("search-contact-icon", 16);
-
-      const tvAppText = document.createElement("span");
-      tvAppText.className = "search-contact-text";
-      tvAppText.textContent = t("search.tvAppLabel");
-      tvAppMain.appendChild(tvAppText);
-
-      const tvAppBadge = document.createElement("span");
-      tvAppBadge.className = "search-guide-badge-inner";
-      tvAppBadge.innerHTML = `<span>${escapeHtml(
-        t("search.tvAppBadge")
-      )}</span>${icons.download("search-guide-ext-icon", 13)}`;
-
-      tvAppLink.append(tvAppMain, tvAppBadge);
-
-      pulseWrap.append(contactBtn, guideLink, tvAppLink);
-      emptyStack.appendChild(pulseWrap);
-
-      if (AUTHOR_NOTE) {
-        const noteCard = document.createElement("div");
-        noteCard.className = "search-note-card";
-
-        const noteRow = document.createElement("div");
-        noteRow.className = "search-author-note";
-        noteRow.innerHTML = icons.messageSquare("search-note-icon", 16);
-
-        const noteText = document.createElement("span");
-        noteText.className = "search-note-text";
-        noteText.textContent = AUTHOR_NOTE;
-        noteRow.appendChild(noteText);
-
-        noteCard.appendChild(noteRow);
-        emptyStack.appendChild(noteCard);
-      }
       emptyWrap.appendChild(emptyStack);
     }
     stage.replaceChildren(emptyWrap);
   }
 
   syncClearButton();
+
+  if (!tvReleaseFetchStarted && typeof window !== "undefined") {
+    tvReleaseFetchStarted = true;
+    void fetchTvRelease(false).then(() => {
+      if (!signal.aborted) paintTvInfo();
+    });
+  }
+
+  if (!sourceCountFetchStarted && typeof window !== "undefined") {
+    sourceCountFetchStarted = true;
+    fetch("/api/app-info", { cache: "default" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { sourceCount?: unknown } | null) => {
+        const count = Number(data?.sourceCount || 0);
+        if (Number.isFinite(count) && count > 0) {
+          cachedSourceCount = count;
+          if (!signal.aborted) paintTvInfo();
+        } else {
+          sourceCountFetchStarted = false;
+        }
+      })
+      .catch(() => {
+        sourceCountFetchStarted = false;
+      });
+  }
 
   if (!pulseFetchStarted && typeof window !== "undefined") {
     pulseFetchStarted = true;
@@ -725,6 +949,11 @@ export function mount(container: HTMLElement): ViewCleanup {
         clearTimeout(copyFeedbackTimer);
         copyFeedbackTimer = null;
       }
+      if (tvCheckFeedbackTimer) {
+        clearTimeout(tvCheckFeedbackTimer);
+        tvCheckFeedbackTimer = null;
+      }
+      tvCardEl = null;
       searchAbort?.abort();
       gridRenderAbort?.abort();
       container.replaceChildren();
