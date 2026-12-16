@@ -22,18 +22,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Install dependencies for icon generation
-        run: npm ci
-
-      - name: Generate launcher icons and TV banners
-        run: node android-tv/scripts/generate-assets.mjs
-
       - name: Ensure Android SDK 35 components
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -41,17 +29,6 @@ jobs:
             SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"
           fi
           yes | "$SDKMANAGER" "build-tools;35.0.1" "platforms;android-35" >/dev/null || true
-
-      - name: Stamp version from tag
-        if: startsWith(github.ref, 'refs/tags/tv-v')
-        run: |
-          VERSION="${GITHUB_REF_NAME#tv-v}"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-          MAJOR="${MAJOR:-1}"; MINOR="${MINOR:-0}"; PATCH="${PATCH:-0}"
-          CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
-          sed -i "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$CODE\"/" android-tv/AndroidManifest.xml
-          sed -i "s/android:versionName=\"[^\"]*\"/android:versionName=\"$VERSION\"/" android-tv/AndroidManifest.xml
-          grep -E "versionCode|versionName" android-tv/AndroidManifest.xml
 
       - name: Decode release keystore
         env:
@@ -85,7 +62,7 @@ jobs:
           name: "101Movies Android TV ${{ github.ref_name }}"
           files: android-tv/build/101movies-tv.apk
           body: |
-            Lightweight Android TV WebView wrapper for [101movies-8df.pages.dev](https://101movies-8df.pages.dev/) (~34 KB, zero Google Play Services).
+            Lightweight Android TV WebView wrapper for [101movies.cc](https://101movies.cc) (~34 KB, zero Google Play Services).
 
             ### Highlights
             - Pure OLED `#000000` UI, big-screen TV layout scaling, TV launcher banner (`320×180`)
@@ -93,4 +70,4 @@ jobs:
             - Fullscreen HTML5 playback, auto-next support, persistent local history & saved list
 
             ### Install
-            Download `101movies-tv.apk` below and sideload onto Android TV / Google TV / Android TV boxes.
+            Download `101movies-tv.apk` below (or via [101movies.cc](https://101movies.cc/downloads/101movies-tv.apk)) and sideload onto Android TV / Google TV / Android TV boxes.
