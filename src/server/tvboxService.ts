@@ -607,12 +607,21 @@ export function parseSeasonInfo(rawTitle: string): {
   }
 
   const enSubtitledSeasonMatch = clean.match(
-    /^(.+?)\s*(?:Season\s*0*(\d+)|S0*(\d+))(?:\s*[:：\-—·]\s*(.+)|\s+(.+))?$/i
+    /^(.+?)(?:(\s+)|([\u4e00-\u9fff]))(?:Season\s*0*(\d+)|S0*(\d+))(?:\s*[:：\-—·]\s*(.+)|\s+(.+))?$/i
   );
   if (enSubtitledSeasonMatch) {
-    const base = stripLanguageAndStatusTags(enSubtitledSeasonMatch[1]);
-    const num = parseInt(enSubtitledSeasonMatch[2] || enSubtitledSeasonMatch[3], 10);
-    const sub = (enSubtitledSeasonMatch[4] || enSubtitledSeasonMatch[5] || "").trim();
+    const rawBase =
+      enSubtitledSeasonMatch[1] + (enSubtitledSeasonMatch[3] || "");
+    const base = stripLanguageAndStatusTags(rawBase);
+    const num = parseInt(
+      enSubtitledSeasonMatch[4] || enSubtitledSeasonMatch[5],
+      10
+    );
+    const sub = (
+      enSubtitledSeasonMatch[6] ||
+      enSubtitledSeasonMatch[7] ||
+      ""
+    ).trim();
     if (base.length >= 1 && !Number.isNaN(num) && num > 0 && num <= 50) {
       return {
         baseTitle: base,
@@ -2295,6 +2304,7 @@ function isExcludedVodItem(
   const vodSub = String(item?.vod_sub || "").trim();
   const vodRemarks = String(item?.vod_remarks || "").trim();
   const simpName = toSimplifiedChinese(vodName);
+  const simpRemarks = toSimplifiedChinese(vodRemarks);
   const simpType = toSimplifiedChinese(String(item?.type_name || "")).trim();
   const isTvAnimeFinaleSpecial =
     mediaType === "tv" &&
@@ -2319,13 +2329,13 @@ function isExcludedVodItem(
       vodSub,
       targetTitles
     ) ||
-    vodName.includes("解说") ||
-    vodName.includes("预告") ||
-    vodName.includes("短剧") ||
-    vodRemarks.includes("预告") ||
-    vodRemarks.includes("花絮") ||
-    vodRemarks.includes("先导") ||
-    vodRemarks.includes("电影解说")
+    simpName.includes("解说") ||
+    simpName.includes("预告") ||
+    simpName.includes("短剧") ||
+    simpRemarks.includes("预告") ||
+    simpRemarks.includes("花絮") ||
+    simpRemarks.includes("先导") ||
+    simpRemarks.includes("电影解说")
   );
 }
 
@@ -3410,7 +3420,7 @@ async function searchSingleVodSite(
   });
 }
 
-interface TmdbCandidateMetadata {
+export interface TmdbCandidateMetadata {
   candidateTitles: string[];
   primaryTitles?: string[];
   releaseYear?: string;
@@ -3418,6 +3428,7 @@ interface TmdbCandidateMetadata {
   tmdbStatus?: string;
   isUnreleased: boolean;
   primaryZhTitle?: string;
+  primaryEnTitle?: string;
   isAnimation?: boolean;
   seasons?: TmdbSeasonMeta[];
   originCountries?: string[];
@@ -3491,7 +3502,7 @@ export function isMediaUnreleased(
   return voteCount === 0;
 }
 
-async function getTmdbCandidateMetadata(
+export async function getTmdbCandidateMetadata(
   type: "movie" | "tv",
   tmdbId: string,
   tmdbApiKey?: string,
@@ -3537,6 +3548,7 @@ async function getTmdbCandidateMetadata(
   let tmdbStatus: string | undefined;
   let isUnreleased = false;
   let primaryZhTitle: string | undefined;
+  let primaryEnTitle: string | undefined;
   let isAnimation: boolean | undefined;
   let seasons: TmdbSeasonMeta[] | undefined;
   const originCountrySet = new Set<string>();
@@ -3741,7 +3753,10 @@ async function getTmdbCandidateMetadata(
               (tr?.data?.title || tr?.data?.name)
           );
           if (enTr) {
-            const enStr = String(enTr.data.title || enTr.data.name);
+            const enStr = String(enTr.data.title || enTr.data.name).trim();
+            if (!primaryEnTitle && enStr) {
+              primaryEnTitle = enStr;
+            }
             addPrimaryTitle(enStr);
             addCandidateTitle(enStr);
             break;
@@ -3793,6 +3808,7 @@ async function getTmdbCandidateMetadata(
     tmdbStatus,
     isUnreleased,
     primaryZhTitle,
+    primaryEnTitle,
     isAnimation,
     seasons,
     originCountries:
@@ -4373,6 +4389,7 @@ export async function resolveStreamsForMedia(params: {
   tmdbApiKey?: string;
   seasonNumber?: number;
   rawMode?: boolean;
+  bypassCache?: boolean;
   catalogHooks?: CatalogResolveHooks;
   waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<VodResolveResponse> {
@@ -4384,6 +4401,7 @@ export async function resolveStreamsForMedia(params: {
     tmdbApiKey,
     seasonNumber,
     rawMode = false,
+    bypassCache = false,
     catalogHooks,
     waitUntil,
   } = params;
@@ -4395,9 +4413,11 @@ export async function resolveStreamsForMedia(params: {
       ? Math.floor(seasonNumber)
       : undefined;
   const cacheKey = `${type}:${tmdbId}:s${normalizedSeasonNum || 0}:r${rawMode ? 1 : 0}:${customKeyword || ""}:${disabledSiteIds.join(",")}`;
-  const cachedResolved = resolvedStreamsCache.get(cacheKey);
-  if (cachedResolved && cachedResolved.expiresAt > Date.now()) {
-    return cachedResolved.data;
+  if (!bypassCache) {
+    const cachedResolved = resolvedStreamsCache.get(cacheKey);
+    if (cachedResolved && cachedResolved.expiresAt > Date.now()) {
+      return cachedResolved.data;
+    }
   }
 
   const meta = await getTmdbCandidateMetadata(type, tmdbId, tmdbApiKey);
@@ -4529,11 +4549,12 @@ export async function resolveStreamsForMedia(params: {
     const targetSeason = meta.seasons?.find((s) => s.seasonNumber === normalizedSeasonNum);
     const { keywords: seasonKeywords } = buildDistinctSeasonKeyword(targetSeason, primaryQuery);
     const seasonBatchesBySite = new Map<string, RawSiteBatch>();
+    const matchedSeasonSites = new Set<string>();
     let used = 0;
 
     for (const skw of seasonKeywords.slice(0, 2)) {
       if (used >= 18) break;
-      const remSites = activeSites.filter((s) => !seasonBatchesBySite.has(s.id));
+      const remSites = activeSites.filter((s) => !matchedSeasonSites.has(s.id));
       if (remSites.length === 0) break;
       const cap = Math.min(remSites.length, 18 - used);
       used += cap;
@@ -4546,11 +4567,34 @@ export async function resolveStreamsForMedia(params: {
         onOutcome: trackOutcome,
       });
       for (const b of batches) {
-        if (!seasonBatchesBySite.has(b.site.id)) {
-          seasonBatchesBySite.set(b.site.id, b);
+        const prev = seasonBatchesBySite.get(b.site.id);
+        let mergedBatch: RawSiteBatch;
+        if (!prev) {
+          mergedBatch = { ...b, list: [...b.list] };
+          seasonBatchesBySite.set(b.site.id, mergedBatch);
+        } else {
+          const seenIds = new Set(prev.list.map((it) => String(it?.vod_id)));
+          const extras = b.list.filter((it) => !seenIds.has(String(it?.vod_id)));
+          prev.list = [...prev.list, ...extras];
+          prev.latencyMs = Math.min(prev.latencyMs, b.latencyMs);
+          mergedBatch = prev;
+        }
+        const siteMatched = assembleSeasonSourcesFromBatches({
+          batches: [mergedBatch],
+          seasonNumber: normalizedSeasonNum,
+          targetSeason,
+          allSeasons: meta.seasons,
+          primaryQuery,
+          fallbackTitles: preparedTargets,
+          isAnimation: meta.isAnimation,
+          originCountries: meta.originCountries,
+          originalLanguage: meta.originalLanguage,
+        });
+        if (siteMatched.length > 0) {
+          matchedSeasonSites.add(b.site.id);
         }
       }
-      if (seasonBatchesBySite.size >= 6) break;
+      if (matchedSeasonSites.size >= 6) break;
     }
 
     matchedSources = assembleSeasonSourcesFromBatches({
@@ -4631,35 +4675,42 @@ export async function resolveStreamsForMedia(params: {
   };
 
   let catalogWasActive = false;
-  if (!trimmedCustomKeyword && catalogHooks && (await catalogHooks.isReady())) {
-    catalogWasActive = true;
-    const hasMultipleSeasons =
-      type === "tv" &&
-      (meta.seasons?.filter((s) => s.seasonNumber > 0).length || 0) > 1;
-    const idsBySite = await catalogHooks.queryIds({
-      preparedTargets,
-      mediaType: type,
-      isAnimation: meta.isAnimation,
-      hasMultipleSeasons,
-      tmdbSeasons: meta.seasons,
-      targetYear: releaseYear,
-      originCountries: meta.originCountries,
-      originalLanguage: meta.originalLanguage,
-      enabledSiteIds: activeSites.map((s) => s.id),
-    });
-    const catalogSites = activeSites.filter(
-      (s) => (idsBySite.get(s.id)?.length || 0) > 0
-    );
-    if (catalogSites.length > 0) {
-      vodSubrequestsUsed += catalogSites.length;
-      const idBatches = await catalogHooks.fetchBatchesByIds(
-        catalogSites,
-        idsBySite,
-        4000
-      );
-      for (const b of idBatches) {
-        mergeSiteBatch(b);
+  if (!trimmedCustomKeyword && catalogHooks) {
+    try {
+      if (await catalogHooks.isReady()) {
+        catalogWasActive = true;
+        const hasMultipleSeasons =
+          type === "tv" &&
+          (meta.seasons?.filter((s) => s.seasonNumber > 0).length || 0) > 1;
+        const idsBySite = await catalogHooks.queryIds({
+          preparedTargets,
+          mediaType: type,
+          isAnimation: meta.isAnimation,
+          hasMultipleSeasons,
+          tmdbSeasons: meta.seasons,
+          targetYear: releaseYear,
+          originCountries: meta.originCountries,
+          originalLanguage: meta.originalLanguage,
+          enabledSiteIds: activeSites.map((s) => s.id),
+        });
+        const catalogSites = activeSites.filter(
+          (s) => (idsBySite.get(s.id)?.length || 0) > 0
+        );
+        if (catalogSites.length > 0) {
+          vodSubrequestsUsed += catalogSites.length;
+          const idBatches = await catalogHooks.fetchBatchesByIds(
+            catalogSites,
+            idsBySite,
+            4000
+          );
+          for (const b of idBatches) {
+            mergeSiteBatch(b);
+          }
+        }
       }
+    } catch (err) {
+      catalogWasActive = false;
+      console.warn("[vodCatalog] resolve lookup failed, falling back to live search:", err);
     }
   }
 
