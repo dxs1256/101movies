@@ -514,19 +514,7 @@ async function syncFetch(
 }
 
 function getDailySyncLimitMessage(): string {
-  // Fork customization: sync runs on our own D1 (no real daily quota).
-  // A pause is only a 5-minute backoff after a transient failure, so
-  // report the actual pause expiry instead of the next UTC midnight.
-  let until = Date.now() + SYNC_PAUSED_TTL_MS;
-  try {
-    const raw = sessionStorage.getItem(SYNC_PAUSED_UNTIL_KEY);
-    const parsed = raw ? Number(raw) : NaN;
-    if (Number.isFinite(parsed) && parsed > Date.now()) until = parsed;
-  } catch {}
-  const d = new Date(until);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return t("sync.errDailyLimit", { time: `${hh}:${mm}` });
+  return t("sync.errDailyLimit", { time: formatDailyResetLocalTime() });
 }
 
 export async function requestSyncCode(

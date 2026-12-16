@@ -6,7 +6,21 @@ import { escapeHtml } from "../utils";
 export const NEW_DOMAIN_URL = "https://101movies.cc";
 
 export function shouldShowDomainMoveCard(): boolean {
-  return false;
+  if (typeof window === "undefined") return false;
+  const host = (window.location.hostname || "").toLowerCase();
+  if (
+    host === "101movies.cc" ||
+    host === "www.101movies.cc" ||
+    host.endsWith(".101movies.cc")
+  ) {
+    return false;
+  }
+  try {
+    if (new URLSearchParams(window.location.search).get("previewMove") === "1") {
+      return true;
+    }
+  } catch {}
+  return host === "101movies.pages.dev" || host.endsWith(".pages.dev");
 }
 
 export interface DomainMoveCardOptions {
