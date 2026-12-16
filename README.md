@@ -1,88 +1,86 @@
-English | [简体中文](README.zh.md)
-
 # 101Movies
 
-Minimalist movie, TV, and anime browser with an HLS player built in Vanilla TypeScript and CSS. Zero UI frameworks.
+极简风格的电影、剧集与动漫浏览及 HLS 播放器，使用原生 TypeScript 和 CSS 编写，无任何 UI 框架。
 
-> **About this fork:** This is a personal fork of [dexterchock/101movies](https://github.com/dexterchock/101movies), deployed at [101movies-8df.pages.dev](https://101movies-8df.pages.dev/) on Cloudflare Pages with Cloudflare D1 storage. It keeps the upstream player and UI, with the deployment-specific configuration and Android TV packaging described below.
+> **关于本 fork：** 这是 [dexterchock/101movies](https://github.com/dexterchock/101movies) 的个人 fork，部署在 [101movies-8df.pages.dev](https://101movies-8df.pages.dev/)（Cloudflare Pages + Cloudflare D1）。播放器与界面沿用上游，部署相关的配置与 Android TV 打包见下文。
 
 ![101Movies Preview](docs/preview.png)
 
-## Player Features
+## 播放器功能
 
-![101Movies Player Controls](docs/ui-player-controls.svg)
+![101Movies 播放器控制栏](docs/ui-player-controls.svg)
 
-* **Seek Preview** *(Desktop)*: Hover or scrub thumbnails directly above the progress bar
-* **5.1 / 7.1 Surround** *(Desktop, 6+ channels)*: Native Web Audio upmixer with fullscreen support and automatic multichannel passthrough
-* **AI 2× Upscale** *(Desktop, WebGPU / WebGL2)*: Real time Anime4K upscaling with automatic anime and live action weights
-* **Danmaku** *(Desktop, Chinese UI)*: Lightweight 2D Canvas overlay in the upper area
+* **进度条预览** *(桌面端)*：悬停或拖动进度条直接预览画面缩略帧
+* **5.1 / 7.1 环绕声** *(桌面端，6 声道及以上)*：原生 Web Audio 上混，支持全屏生效与多声道直通
+* **AI 2× 超分** *(桌面端，WebGPU / WebGL2)*：实时 Anime4K 画质增强，自动切换动漫与真人模型
+* **轻量弹幕** *(桌面端，中文界面)*：2D Canvas 渲染在画面上方区域，不挡字幕
 
-## Seasons, Sources & Sync
+## 多季、多源与跨设备同步
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/ui-episodes.svg" width="100%" alt="Multi Season Integration and Source Switching" />
-      <p><strong>Multi Season &amp; Sources in One Page</strong></p>
+      <img src="docs/ui-episodes.svg" width="100%" alt="多季整合与多源切换界面" />
+      <p><strong>单页多季整合与多源切换</strong></p>
       <ul>
-        <li>Merges multi season shows into one unified page</li>
-        <li>Next Episode control, Auto Next, and exact resume</li>
-        <li>Auto failover, retry, and Switch Match search</li>
+        <li>多季剧集与番剧整合在同一页面</li>
+        <li>支持下一集、自动连播与精确续播</li>
+        <li>支持自动容灾、重试与手动搜索切换匹配</li>
       </ul>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/ui-sync.svg" width="100%" alt="No Account 4 Digit Device Sync" />
-      <p><strong>Cross Device Sync (No Account)</strong></p>
+      <img src="docs/ui-sync.svg" width="100%" alt="免账号 4 位码跨设备同步界面" />
+      <p><strong>免账号跨设备同步</strong></p>
       <ul>
-        <li>Pair phone, PC, and TV with a 4 digit code</li>
-        <li>Syncs History (with timestamps) and Saved list</li>
-        <li>Merges lists automatically on first pair</li>
-        <li>Backed by this fork's own Cloudflare D1 database (<code>101movies-sync</code>); a single device also auto-backs up without pairing first</li>
+        <li>使用 4 位临时配对码连接手机、电脑与电视</li>
+        <li>同步观看历史（含精确进度）与收藏列表</li>
+        <li>首次配对自动合并双方记录</li>
+        <li>同步数据存于本 fork 自建的 Cloudflare D1 数据库（<code>101movies-sync</code>）；单设备无需先配对也会自动备份</li>
       </ul>
     </td>
   </tr>
 </table>
 
-## Highlights
+## 核心亮点
 
-* **Spliced Ad Filtering**: Private `.m3u8` filter plus client side MPEG TS PTS ad skipping
-* **No Ads, No Accounts, No Tracking**: Zero popups, zero sign ups, zero analytics tracking
-* **Minimal OLED UI**: Pure `#000000` layout with TMDB trending, rankings, search, and EN / 简体中文 switcher
-* **Every Screen**: Runs on phones, tablets, desktops, PWAs, and Samsung Tizen 4.0 / Chromium 56 TVs
+* **插播广告过滤**：内置闭源 `.m3u8` 过滤与浏览器端 TS PTS 跳转去广告
+* **无广告、免账号、零追踪**：无任何广告弹窗，无需注册，不追踪用户行为
+* **极简 OLED 纯黑界面**：纯黑 `#000000` 设计，集成 TMDB 趋势、榜单、搜索与中英双语
+* **全平台兼容**：适配手机、平板、电脑、PWA 及 Samsung Tizen 4.0 / Chromium 56 智能电视
 
 ![101Movies Social Preview](public/og-image.png)
 
-## This fork's configuration
+## 本 fork 的配置
 
-* **Playback sources:** 78 VOD sources are configured in `wrangler.toml` under `[vars]` as `VOD_SITES_JSON`. Source labels in the player show each source's real configured name.
-* **Storage:** Cloudflare D1 databases are bound in `wrangler.toml` (`DB` → `101movies-sync` for device sync and danmaku cache, `CATALOG_DB` → `101movies-catalog`).
-* **Search page:** The Search tab shows a TV info card with the latest Android TV APK version, release date, source count, and a check-for-updates button.
+* **播放源：** 78 个 VOD 源配置在 `wrangler.toml` 的 `[vars]` 中（`VOD_SITES_JSON`），播放器里显示各源的真实名称。
+* **存储：** `wrangler.toml` 中绑定了 Cloudflare D1 数据库（`DB` → `101movies-sync`，用于设备同步与弹幕缓存；`CATALOG_DB` → `101movies-catalog`）。
+* **搜索页：** Search 页有 TV 信息卡，显示 Android TV APK 最新版本、发布日期与片源数量，并可检查更新。
 
-## Android TV app
+## Android TV 电视端
 
-This fork ships its own Android TV APK (package `org.situ.movies101tv`). It is a lightweight WebView shell that opens this site, with D-pad navigation, Back-button handling, and a version bridge so the Search page can compare the installed version against the latest release (bridge included from v1.0.1).
+本 fork 提供自有 Android TV APK（包名 `org.situ.movies101tv`），是打开本站的轻量 WebView 壳，支持遥控器方向键导航、返回键处理，并带版本桥，Search 页可对比本机版本与最新版（版本桥自 v1.0.1 起提供）。
 
-* **Download:** [101movies-8df.pages.dev/downloads/101movies-tv.apk](https://101movies-8df.pages.dev/downloads/101movies-tv.apk) or the [GitHub Releases](https://github.com/dxs1256/101movies/releases) page. The site build fetches the latest release APK into `/downloads/` automatically.
-* **Releases:** Pushing a `tv-v*` tag runs the `Android TV Release` GitHub Actions workflow, which stamps the version from the tag, builds and signs the APK, and publishes it as a GitHub Release.
-* **Install:** Sideload the APK on an Android TV / Google TV device or TV box, then pair it with the web version using the 4-digit sync code to share history and saved items.
+* **下载：** [101movies-8df.pages.dev/downloads/101movies-tv.apk](https://101movies-8df.pages.dev/downloads/101movies-tv.apk) 或 [GitHub Releases](https://github.com/dxs1256/101movies/releases) 页面。站点构建时会自动把最新版 Release 的 APK 拉到 `/downloads/`。
+* **发版：** 推送 `tv-v*` 标签会触发 `Android TV Release` GitHub Actions 工作流，按标签盖版本号、编译签名并发布为 GitHub Release。
+* **安装：** 在 Android TV / Google TV 设备或电视盒子上侧载 APK，再用 4 位同步码与网页端配对，即可共享观看历史与收藏。
 
-## Run locally
+## 本地运行
 
-Requires Node.js 22+ and a free [TMDB API key](https://www.themoviedb.org/settings/api).
+需要 Node.js 22+ 和免费的 [TMDB API 密钥](https://www.themoviedb.org/settings/api)。
 
 ```bash
 npm install
 ```
 
-In this fork, the production source list and D1 bindings live in `wrangler.toml`; for local development, provide your own values via `.env` instead:
+本 fork 的线上源配置与 D1 绑定写在 `wrangler.toml` 里；本地开发时请改用 `.env` 提供你自己的配置：
 
-Add `.env`:
+创建 `.env`：
 
 ```env
 TMDB_API_KEY=your_tmdb_api_key
 VOD_SITES_JSON='[{"id":"example","name":"Server 1","api":"https://example.com/api.php/provide/vod","enabled":true,"tier":3}]'
 
-# Optional
+# 可选配置
 # VOD_PROXY_SECRET=your_random_secret
 # DANMU_API_URL=https://your-danmu.example.com/token
 ```
@@ -91,14 +89,14 @@ VOD_SITES_JSON='[{"id":"example","name":"Server 1","api":"https://example.com/ap
 npm run dev
 ```
 
-## Disclaimer
+## 免责声明
 
-This repository contains only the frontend UI, metadata helpers, and player utilities. It does not host or bundle any video files or third party streaming sources. Playback source endpoints are configuration supplied by whoever deploys the site.
+本仓库仅包含前端界面、元数据工具及播放器辅助代码，不托管也不内置任何视频文件或第三方播放源。播放源接口属于部署者自行提供的配置。
 
-## Contact
+## 联系
 
-For questions or feedback about this fork, please open an issue in [this repository's Issues](https://github.com/dxs1256/101movies/issues).
+关于本 fork 的问题或建议，请在本仓库的 [Issues](https://github.com/dxs1256/101movies/issues) 中提出。
 
-## License
+## 开源协议
 
 [AGPL-3.0](LICENSE)
