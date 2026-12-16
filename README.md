@@ -4,6 +4,8 @@ English | [简体中文](README.zh.md)
 
 Minimalist movie, TV, and anime browser with an HLS player built in Vanilla TypeScript and CSS. Zero UI frameworks.
 
+> **About this fork:** This is a personal fork of [dexterchock/101movies](https://github.com/dexterchock/101movies), deployed at [101movies-8df.pages.dev](https://101movies-8df.pages.dev/) on Cloudflare Pages with Cloudflare D1 storage. It keeps the upstream player and UI, with the deployment-specific configuration and Android TV packaging described below.
+
 ![101Movies Preview](docs/preview.png)
 
 ## Player Features
@@ -35,6 +37,7 @@ Minimalist movie, TV, and anime browser with an HLS player built in Vanilla Type
         <li>Pair phone, PC, and TV with a 4 digit code</li>
         <li>Syncs History (with timestamps) and Saved list</li>
         <li>Merges lists automatically on first pair</li>
+        <li>Backed by this fork's own Cloudflare D1 database (<code>101movies-sync</code>); a single device also auto-backs up without pairing first</li>
       </ul>
     </td>
   </tr>
@@ -49,6 +52,20 @@ Minimalist movie, TV, and anime browser with an HLS player built in Vanilla Type
 
 ![101Movies Social Preview](public/og-image.png)
 
+## This fork's configuration
+
+* **Playback sources:** 78 VOD sources are configured in `wrangler.toml` under `[vars]` as `VOD_SITES_JSON`. Source labels in the player show each source's real configured name.
+* **Storage:** Cloudflare D1 databases are bound in `wrangler.toml` (`DB` → `101movies-sync` for device sync and danmaku cache, `CATALOG_DB` → `101movies-catalog`).
+* **Search page:** The Search tab shows a TV info card with the latest Android TV APK version, release date, source count, and a check-for-updates button.
+
+## Android TV app
+
+This fork ships its own Android TV APK (package `org.situ.movies101tv`). It is a lightweight WebView shell that opens this site, with D-pad navigation, Back-button handling, and a version bridge so the Search page can compare the installed version against the latest release (bridge included from v1.0.1).
+
+* **Download:** [101movies-8df.pages.dev/downloads/101movies-tv.apk](https://101movies-8df.pages.dev/downloads/101movies-tv.apk) or the [GitHub Releases](https://github.com/dxs1256/101movies/releases) page. The site build fetches the latest release APK into `/downloads/` automatically.
+* **Releases:** Pushing a `tv-v*` tag runs the `Android TV Release` GitHub Actions workflow, which stamps the version from the tag, builds and signs the APK, and publishes it as a GitHub Release.
+* **Install:** Sideload the APK on an Android TV / Google TV device or TV box, then pair it with the web version using the 4-digit sync code to share history and saved items.
+
 ## Run locally
 
 Requires Node.js 22+ and a free [TMDB API key](https://www.themoviedb.org/settings/api).
@@ -56,6 +73,8 @@ Requires Node.js 22+ and a free [TMDB API key](https://www.themoviedb.org/settin
 ```bash
 npm install
 ```
+
+In this fork, the production source list and D1 bindings live in `wrangler.toml`; for local development, provide your own values via `.env` instead:
 
 Add `.env`:
 
@@ -74,11 +93,11 @@ npm run dev
 
 ## Disclaimer
 
-This repository contains only the frontend UI, metadata helpers, and player utilities. It does not host or bundle any video files or third party streaming sources.
+This repository contains only the frontend UI, metadata helpers, and player utilities. It does not host or bundle any video files or third party streaming sources. Playback source endpoints are configuration supplied by whoever deploys the site.
 
 ## Contact
 
-For questions, feedback, or general inquiries, reach out at [email@101movies.cc](mailto:email@101movies.cc).
+For questions or feedback about this fork, please open an issue in [this repository's Issues](https://github.com/dxs1256/101movies/issues).
 
 ## License
 

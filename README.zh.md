@@ -4,6 +4,8 @@
 
 极简风格的电影、剧集与动漫浏览及 HLS 播放器，使用原生 TypeScript 和 CSS 编写，无任何 UI 框架。
 
+> **关于本 fork：** 这是 [dexterchock/101movies](https://github.com/dexterchock/101movies) 的个人 fork，部署在 [101movies-8df.pages.dev](https://101movies-8df.pages.dev/)（Cloudflare Pages + Cloudflare D1）。播放器与界面沿用上游，部署相关的配置与 Android TV 打包见下文。
+
 ![101Movies Preview](docs/preview.png)
 
 ## 播放器功能
@@ -35,6 +37,7 @@
         <li>使用 4 位临时配对码连接手机、电脑与电视</li>
         <li>同步观看历史（含精确进度）与收藏列表</li>
         <li>首次配对自动合并双方记录</li>
+        <li>同步数据存于本 fork 自建的 Cloudflare D1 数据库（<code>101movies-sync</code>）；单设备无需先配对也会自动备份</li>
       </ul>
     </td>
   </tr>
@@ -49,6 +52,20 @@
 
 ![101Movies Social Preview](public/og-image.png)
 
+## 本 fork 的配置
+
+* **播放源：** 78 个 VOD 源配置在 `wrangler.toml` 的 `[vars]` 中（`VOD_SITES_JSON`），播放器里显示各源的真实名称。
+* **存储：** `wrangler.toml` 中绑定了 Cloudflare D1 数据库（`DB` → `101movies-sync`，用于设备同步与弹幕缓存；`CATALOG_DB` → `101movies-catalog`）。
+* **搜索页：** Search 页有 TV 信息卡，显示 Android TV APK 最新版本、发布日期与片源数量，并可检查更新。
+
+## Android TV 电视端
+
+本 fork 提供自有 Android TV APK（包名 `org.situ.movies101tv`），是打开本站的轻量 WebView 壳，支持遥控器方向键导航、返回键处理，并带版本桥，Search 页可对比本机版本与最新版（版本桥自 v1.0.1 起提供）。
+
+* **下载：** [101movies-8df.pages.dev/downloads/101movies-tv.apk](https://101movies-8df.pages.dev/downloads/101movies-tv.apk) 或 [GitHub Releases](https://github.com/dxs1256/101movies/releases) 页面。站点构建时会自动把最新版 Release 的 APK 拉到 `/downloads/`。
+* **发版：** 推送 `tv-v*` 标签会触发 `Android TV Release` GitHub Actions 工作流，按标签盖版本号、编译签名并发布为 GitHub Release。
+* **安装：** 在 Android TV / Google TV 设备或电视盒子上侧载 APK，再用 4 位同步码与网页端配对，即可共享观看历史与收藏。
+
 ## 本地运行
 
 需要 Node.js 22+ 和免费的 [TMDB API 密钥](https://www.themoviedb.org/settings/api)。
@@ -56,6 +73,8 @@
 ```bash
 npm install
 ```
+
+本 fork 的线上源配置与 D1 绑定写在 `wrangler.toml` 里；本地开发时请改用 `.env` 提供你自己的配置：
 
 创建 `.env`：
 
@@ -74,11 +93,11 @@ npm run dev
 
 ## 免责声明
 
-本仓库仅包含前端界面、元数据工具及播放器辅助代码，不托管也不内置任何视频文件或第三方播放源。
+本仓库仅包含前端界面、元数据工具及播放器辅助代码，不托管也不内置任何视频文件或第三方播放源。播放源接口属于部署者自行提供的配置。
 
 ## 联系
 
-如有问题、建议或其他事宜，可发邮件至 [email@101movies.cc](mailto:email@101movies.cc)。
+关于本 fork 的问题或建议，请在本仓库的 [Issues](https://github.com/dxs1256/101movies/issues) 中提出。
 
 ## 开源协议
 
