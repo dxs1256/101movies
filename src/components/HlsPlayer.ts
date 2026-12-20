@@ -748,7 +748,7 @@ export function createHlsPlayer(
           triedDirectCors = true;
           pendingSeek = video.currentTime || pendingSeek;
           video.crossOrigin = "anonymous";
-          void startPlayback(playbackEstablished);
+          void startPlayback();
           return;
         }
         disableUpscale();
