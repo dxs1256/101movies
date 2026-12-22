@@ -194,6 +194,7 @@ export interface GridLayoutConfig {
   cols: number;
   rows: number;
   maxGridHeight?: number;
+  compactMeta: boolean;
 }
 
 export const GRID_COLS_CLASS: Record<number, string> = {
@@ -202,6 +203,7 @@ export const GRID_COLS_CLASS: Record<number, string> = {
   4: "grid-cols-4",
   5: "grid-cols-5",
   6: "grid-cols-6",
+  7: "grid-cols-7",
   8: "grid-cols-8",
 };
 
@@ -224,7 +226,8 @@ export function getGridLayout(
   const px = width >= 768 ? 64 : width >= 640 ? 48 : 32;
   const colGap = width >= 768 ? 28 : width >= 640 ? 20 : 12;
   const rowGap = width >= 768 ? 20 : width >= 640 ? 16 : 10;
-  const textH = width >= 640 ? 48 : 38;
+  const fullTextH = width >= 640 ? 48 : 38;
+  const compactTextH = width >= 640 ? 28 : 22;
   const topBarH = width >= 640 ? 66 : twoRowMobileHeader ? 96 : 50;
   const botClear = width >= 768 ? 78 : width >= 640 ? 74 : 54;
   const py = width >= 768 ? 20 : width >= 640 ? 16 : 12;
@@ -234,48 +237,80 @@ export function getGridLayout(
 
   if (height < 500) {
     const cols = width >= 768 ? 6 : width >= 640 ? 3 : 2;
-    return { cols, rows: 1 };
+    const cardW = (availW - (cols - 1) * colGap) / cols;
+    const rawPosterH = availH - fullTextH;
+    const compactMeta = rawPosterH / cardW < 1.32;
+    return { cols, rows: 1, compactMeta };
   }
 
   let candidates: [number, number][];
-  if (width >= 1280) candidates = [[8, 2], [6, 2], [5, 2], [6, 3], [5, 3], [4, 3]];
-  else if (width >= 768) candidates = [[6, 2], [5, 2], [4, 2], [4, 3], [6, 3], [5, 3]];
-  else if (width >= 640) candidates = [[3, 2], [3, 3]];
-  else candidates = [[2, 2], [2, 3]];
+  if (width >= 1280) {
+    candidates = [[8, 2], [7, 2], [6, 2], [5, 2], [7, 3], [6, 3], [5, 3], [4, 3]];
+  } else if (width >= 768) {
+    candidates = [[6, 2], [5, 2], [4, 2], [6, 3], [5, 3], [4, 3]];
+  } else if (width >= 640) {
+    candidates = [[3, 2], [3, 3]];
+  } else {
+    candidates = [[2, 2], [2, 3]];
+  }
 
-  let best: { cols: number; rows: number; gridH: number; score: number } | null = null;
+  let best: {
+    cols: number;
+    rows: number;
+    gridH: number;
+    score: number;
+    cardW: number;
+    ratio: number;
+  } | null = null;
 
   for (let i = 0; i < candidates.length; i++) {
     const [cols, rows] = candidates[i];
     const cardW = (availW - (cols - 1) * colGap) / cols;
-    const rawPosterH = (availH - (rows - 1) * rowGap - rows * textH) / rows;
+    const rawPosterH = (availH - (rows - 1) * rowGap - rows * fullTextH) / rows;
     if (rawPosterH < cardW * 1.15) continue;
 
     const maxPosterH = cardW * 1.75;
     const posterH = Math.min(maxPosterH, rawPosterH);
-    const gridH = rows * (posterH + textH) + (rows - 1) * rowGap;
+    const gridH = rows * (posterH + fullTextH) + (rows - 1) * rowGap;
     const fill = gridH / availH;
     const ratio = posterH / cardW;
     const distortion = Math.abs(ratio - 1.5);
     const gapEach = py + (availH - gridH) / 2;
     const orderBonus =
-      (candidates.length - i) * 0.04 + (i === 0 && gapEach <= 34 ? 0.55 : 0);
+      (candidates.length - i) * 0.08 + (i === 0 && gapEach <= 34 ? 0.55 : 0);
     const score = fill * 2.2 - distortion * 0.4 + orderBonus;
 
     if (!best || score > best.score) {
-      best = { cols, rows, gridH: Math.round(gridH), score };
+      best = { cols, rows, gridH: Math.round(gridH), score, cardW, ratio };
     }
   }
 
   if (!best) {
     const [cols, rows] = candidates[0];
-    return { cols, rows };
+    const cardW = (availW - (cols - 1) * colGap) / cols;
+    const rawPosterH = (availH - (rows - 1) * rowGap - rows * fullTextH) / rows;
+    const compactMeta = rawPosterH / cardW < 1.32;
+    return { cols, rows, compactMeta };
+  }
+
+  // Adaptive compact meta: hide the year subtitle when posters get squarish (ratio < 1.32)
+  // so posters reclaim +16px (mobile) / +20px (desktop) of vertical height per row.
+  const compactMeta = best.ratio < 1.32;
+  let finalGridH = best.gridH;
+  if (compactMeta) {
+    const rawPosterH =
+      (availH - (best.rows - 1) * rowGap - best.rows * compactTextH) / best.rows;
+    const posterH = Math.min(best.cardW * 1.75, rawPosterH);
+    finalGridH = Math.round(
+      best.rows * (posterH + compactTextH) + (best.rows - 1) * rowGap
+    );
   }
 
   return {
     cols: best.cols,
     rows: best.rows,
-    maxGridHeight: best.gridH < availH - 2 ? best.gridH : undefined,
+    maxGridHeight: finalGridH < availH - 2 ? finalGridH : undefined,
+    compactMeta,
   };
 }
 
@@ -283,6 +318,7 @@ export interface ResponsiveGridState {
   colsPerRow: number;
   rowsPerPage: number;
   maxGridHeight?: number;
+  compactMeta: boolean;
   isMobileView: boolean;
 }
 
@@ -459,6 +495,7 @@ export function getResponsiveGridState(twoRowMobileHeader = false): ResponsiveGr
     colsPerRow: layout.cols,
     rowsPerPage: layout.rows,
     maxGridHeight: layout.maxGridHeight,
+    compactMeta: layout.compactMeta,
     isMobileView: w < 640,
   };
 }
@@ -479,6 +516,7 @@ export function observeResponsiveGrid(
       next.colsPerRow !== current.colsPerRow ||
       next.rowsPerPage !== current.rowsPerPage ||
       next.maxGridHeight !== current.maxGridHeight ||
+      next.compactMeta !== current.compactMeta ||
       next.isMobileView !== current.isMobileView
     ) {
       current = next;
@@ -821,7 +859,17 @@ export function createPillTrack(opts: {
 
   const updateScrollButtons = () => {
     if (track.clientWidth <= 0) return;
-    const canScroll = track.scrollWidth > track.clientWidth + 4;
+    const cs =
+      typeof window !== "undefined" ? window.getComputedStyle(root) : null;
+    const padX = cs
+      ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+      : 8;
+    const availWithoutArrows = Math.max(0, root.clientWidth - padX);
+    const canScroll = opts.fixedVisibleCount
+      ? track.scrollWidth > track.clientWidth + 4
+      : availWithoutArrows > 0
+        ? track.scrollWidth > availWithoutArrows + 4
+        : track.scrollWidth > track.clientWidth + 4;
     leftBtn.style.display = canScroll ? "" : "none";
     rightBtn.style.display = canScroll ? "" : "none";
     leftBtn.disabled = !canScroll || track.scrollLeft <= 4;
@@ -960,14 +1008,20 @@ export function createPillTrack(opts: {
     signal: opts.signal,
   });
 
+  let lastRootWidth = root.clientWidth;
   let lastTrackWidth = track.clientWidth;
   if (typeof ResizeObserver !== "undefined") {
     const ro = new ResizeObserver(() => {
-      if (track.clientWidth !== lastTrackWidth) {
+      if (
+        root.clientWidth !== lastRootWidth ||
+        track.clientWidth !== lastTrackWidth
+      ) {
+        lastRootWidth = root.clientWidth;
         lastTrackWidth = track.clientWidth;
         centerTrack(false);
       }
     });
+    ro.observe(root);
     ro.observe(track);
     opts.signal.addEventListener("abort", () => ro.disconnect(), { once: true });
   } else {

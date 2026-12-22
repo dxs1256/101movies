@@ -317,7 +317,8 @@ export function mount(container: HTMLElement): ViewCleanup {
     grid.className = cn(
       "media-grid",
       GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-      GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2"
+      GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2",
+      gridState.compactMeta && "is-compact-meta"
     );
     grid.style.maxHeight = gridState.maxGridHeight
       ? `${gridState.maxGridHeight}px`
