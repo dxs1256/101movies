@@ -3086,15 +3086,29 @@ svg {
   }
 }
 
-.player-video-wrap:fullscreen,
-.player-video-wrap:-webkit-full-screen {
-  margin-top: 0;
-  width: 100vw;
-  height: 100vh;
+.player-video-wrap.is-fullscreen {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
   background-color: #000000;
 }
 
-.player-video-wrap:fullscreen:not(.is-controls-visible) .pctrl-hit-area,
+.player-video-wrap.is-fullscreen:not(.is-controls-visible) .pctrl-hit-area {
+  cursor: none;
+}
+
+.player-video-wrap:-webkit-full-screen {
+  margin: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  background-color: #000000;
+}
+
 .player-video-wrap:-webkit-full-screen:not(.is-controls-visible) .pctrl-hit-area {
   cursor: none;
 }
@@ -3105,6 +3119,17 @@ svg {
   object-fit: contain;
   background-color: #000000;
   outline: none;
+}
+
+.player-video-wrap:fullscreen {
+  margin: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  background-color: #000000;
+}
+
+.player-video-wrap:fullscreen:not(.is-controls-visible) .pctrl-hit-area {
+  cursor: none;
 }
 
 .player-upscale-canvas {
