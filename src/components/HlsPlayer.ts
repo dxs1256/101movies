@@ -497,6 +497,23 @@ export function createHlsPlayer(
   let triedBackupProxy = false;
   let triedDirectNative = false;
 
+  const getDistinctBackupManifestUrl = (): string | null => {
+    if (isBackupApiActive()) return null;
+    const backupUrl = getBackupVodProxyUrl(
+      normalizedSrc,
+      "manifest",
+      options.proxyAuth
+    );
+    if (!backupUrl) return null;
+    if (typeof window !== "undefined" && window.location?.origin) {
+      const origin = window.location.origin.replace(/\/+$/, "");
+      if (origin && backupUrl.indexOf(`${origin}/`) === 0) {
+        return null;
+      }
+    }
+    return backupUrl;
+  };
+
   const getEffectiveSrc = () => {
     if (useBackupProxy) {
       const backupUrl = getBackupVodProxyUrl(
@@ -981,34 +998,37 @@ export function createHlsPlayer(
         return;
       }
       const currentPlayingSrc = video.currentSrc || video.src || "";
+      const isNativeHlsCapable =
+        !isMp4 &&
+        !alreadyProxied &&
+        !isHttpOnHttps &&
+        Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+      const backupManifestUrl = isNativeHlsCapable
+        ? getDistinctBackupManifestUrl()
+        : null;
       if (
-        !triedDirectNative &&
-        !useDirectNativeHls &&
-        !isMp4 &&
-        !alreadyProxied &&
-        !isHttpOnHttps &&
-        video.canPlayType("application/vnd.apple.mpegurl") &&
-        currentPlayingSrc.includes("/api/vod/proxy")
-      ) {
-        triedDirectNative = true;
-        pendingSeek = video.currentTime || pendingSeek;
-        useDirectNativeHls = true;
-        useManifestProxy = false;
-        useBackupManifest = false;
-        void startPlayback(playbackEstablished);
-      } else if (
+        isNativeHlsCapable &&
         !triedBackupManifest &&
-        !isBackupApiActive() &&
-        !isHttpOnHttps &&
-        !isMp4 &&
-        !alreadyProxied &&
-        video.canPlayType("application/vnd.apple.mpegurl") &&
-        getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
+        !useBackupManifest &&
+        backupManifestUrl &&
+        currentPlayingSrc.indexOf("/api/vod/proxy") !== -1
       ) {
         triedBackupManifest = true;
         pendingSeek = video.currentTime || pendingSeek;
         useBackupManifest = true;
         useDirectNativeHls = false;
+        useManifestProxy = false;
+        void startPlayback(playbackEstablished);
+      } else if (
+        isNativeHlsCapable &&
+        !triedDirectNative &&
+        !useDirectNativeHls &&
+        currentPlayingSrc.indexOf("/api/vod/proxy") !== -1
+      ) {
+        triedDirectNative = true;
+        pendingSeek = video.currentTime || pendingSeek;
+        useDirectNativeHls = true;
+        useBackupManifest = false;
         useManifestProxy = false;
         void startPlayback(playbackEstablished);
       } else {
@@ -1190,8 +1210,7 @@ export function createHlsPlayer(
           (useManifestProxy || useHttpManifestProxy || effectiveSrc.includes("/api/vod/proxy")) &&
           !useBackupProxy &&
           !triedBackupProxy &&
-          !isBackupApiActive() &&
-          getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
+          Boolean(getDistinctBackupManifestUrl())
         ) {
           pendingSeek = video.currentTime || pendingSeek;
           destroyHlsInstance();
@@ -1246,7 +1265,7 @@ export function createHlsPlayer(
       }
       surround?.onPlaybackSourceChanged();
       const backupManifestUrl = useBackupManifest
-        ? getBackupVodProxyUrl(normalizedSrc, "manifest", options.proxyAuth)
+        ? getDistinctBackupManifestUrl()
         : null;
       if (useDirectNativeHls) {
         triedDirectNative = true;

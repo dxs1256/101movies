@@ -62,6 +62,9 @@ const ALLOWED_MEDIA_MIME_TYPES = new Set([
 
 const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 const MAX_KEY_BYTES = 4096;
+const TRANSIENT_MANIFEST_RETRY_STATUSES = new Set([500, 502, 503]);
+const MANIFEST_RETRY_DELAY_MS = 200;
+const MANIFEST_FAST_FAIL_MAX_MS = 3500;
 
 export function isBlockedSegmentPath(pathLower: string): boolean {
   if (pathLower.includes(".m3u8") || pathLower.endsWith(".key")) return false;
@@ -688,11 +691,33 @@ export async function handleVodProxyRequest(
       upstreamHeaders["Range"] = opts.rangeHeader;
     }
 
+    const timeoutMs = opts.timeoutMs ?? 10000;
+    const fetchStartMs = Date.now();
     let { response: upstream, finalUrl } = await fetchWithSafeRedirects(
       validation.url,
       upstreamHeaders,
-      opts.timeoutMs ?? 10000
+      timeoutMs
     );
+
+    if (
+      !upstream.ok &&
+      TRANSIENT_MANIFEST_RETRY_STATUSES.has(upstream.status) &&
+      (initialPathLower.includes(".m3u8") ||
+        finalUrl.pathname.toLowerCase().includes(".m3u8")) &&
+      Date.now() - fetchStartMs < MANIFEST_FAST_FAIL_MAX_MS
+    ) {
+      try {
+        await upstream.body?.cancel();
+      } catch {}
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, MANIFEST_RETRY_DELAY_MS)
+      );
+      ({ response: upstream, finalUrl } = await fetchWithSafeRedirects(
+        validation.url,
+        upstreamHeaders,
+        Math.min(timeoutMs, 6000)
+      ));
+    }
 
     if (!upstream.ok) {
       try {
