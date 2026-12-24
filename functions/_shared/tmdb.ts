@@ -252,8 +252,9 @@ export async function fetchTrendingRegion(
       ? `primary_release_date.gte=${recentDate}`
       : `first_air_date.gte=${recentDate}`;
   const popMinVotes = type === "movie" ? 5 : 2;
-  const recentUrl = `${TMDB_BASE_URL}/discover/${type}?sort_by=popularity.desc&with_origin_country=${originCountry}&${dateFilter}&vote_count.gte=1`;
-  const popUrl = `${TMDB_BASE_URL}/discover/${type}?sort_by=popularity.desc&with_origin_country=${originCountry}&vote_count.gte=${popMinVotes}`;
+  const langFilter = "with_original_language=cn%7Czh%7Cyue";
+  const recentUrl = `${TMDB_BASE_URL}/discover/${type}?sort_by=popularity.desc&with_origin_country=${originCountry}&${langFilter}&${dateFilter}&vote_count.gte=1`;
+  const popUrl = `${TMDB_BASE_URL}/discover/${type}?sort_by=popularity.desc&with_origin_country=${originCountry}&${langFilter}&vote_count.gte=${popMinVotes}`;
 
   const [recentRes, popRes, recentZhRes, popZhRes] = await Promise.allSettled<any>([
     fetchTmdbJson(`${recentUrl}&api_key=${apiKey}`, 4500),

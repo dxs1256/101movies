@@ -187,9 +187,9 @@ async function startServer() {
     const isRegional = isHk || isCn;
     let genreParam = "";
     if (isHk) {
-      genreParam = "&with_origin_country=HK";
+      genreParam = "&with_origin_country=HK&with_original_language=cn%7Czh%7Cyue";
     } else if (isCn) {
-      genreParam = "&with_origin_country=CN%7CHK%7CTW";
+      genreParam = "&with_origin_country=CN%7CHK%7CTW&with_original_language=cn%7Czh%7Cyue";
     } else if (genre && genre !== "all") {
       const resolvedGenre = resolveTmdbGenre(type, genre);
       genreParam = `&with_genres=${encodeURIComponent(resolvedGenre)}`;
