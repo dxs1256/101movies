@@ -35,6 +35,7 @@ import {
 } from "./functions/_shared/vodProxySign";
 import {
   configureVodSitesFromEnv,
+  getTmdbCandidateMetadata,
   resolveStreamsForMedia,
 } from "./src/server/tvboxService";
 
@@ -325,12 +326,13 @@ async function startServer() {
   });
 
   app.get("/api/danmu", async (req, res) => {
+    const id = req.query.id ? String(req.query.id).trim() : undefined;
     const type: "movie" | "tv" = req.query.type === "tv" ? "tv" : "movie";
-    const title = req.query.title ? String(req.query.title).trim() : undefined;
-    const enTitle = req.query.enTitle
+    let title = req.query.title ? String(req.query.title).trim() : undefined;
+    let enTitle = req.query.enTitle
       ? String(req.query.enTitle).trim()
       : undefined;
-    const year = req.query.year ? String(req.query.year).trim() : undefined;
+    let year = req.query.year ? String(req.query.year).trim() : undefined;
     const parsedSeason = parseInt(String(req.query.season || ""), 10);
     const parsedEpisode = parseInt(String(req.query.episode || ""), 10);
     const season =
@@ -341,6 +343,31 @@ async function startServer() {
       Number.isFinite(parsedEpisode) && parsedEpisode > 0
         ? parsedEpisode
         : undefined;
+
+    if (id && /^\d+$/.test(id) && TMDB_API_KEY) {
+      try {
+        const meta = await getTmdbCandidateMetadata(type, id, TMDB_API_KEY);
+        const canonicalEn =
+          meta.primaryEnTitle ||
+          meta.candidateTitles.find(
+            (t) => /[a-z]/i.test(t) && !/[\u4e00-\u9fff]/.test(t)
+          );
+        const canonicalTitle =
+          meta.primaryZhTitle || meta.primaryTitles?.[0] || canonicalEn;
+        if (canonicalTitle || canonicalEn) {
+          title = canonicalTitle;
+          enTitle = canonicalEn;
+          const seasonYear =
+            type === "tv" && season
+              ? meta.seasons?.find((s) => s.seasonNumber === season)?.airYear
+              : undefined;
+          year =
+            (seasonYear ? String(seasonYear) : undefined) ||
+            meta.releaseYear ||
+            year;
+        }
+      } catch {}
+    }
 
     const danmuApiUrl = getDanmuApiUrl(process.env);
     if (!danmuApiUrl) {

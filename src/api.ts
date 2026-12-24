@@ -1310,13 +1310,13 @@ export const api = {
         disabledIds
       );
       if (cached) return cached;
-    }
 
-    const existing = vodResolveInflight.get(key);
-    if (existing) {
-      return awaitEntryWithSignal(existing, signal, () =>
-        vodResolveInflight.delete(key)
-      );
+      const existing = vodResolveInflight.get(key);
+      if (existing) {
+        return awaitEntryWithSignal(existing, signal, () =>
+          vodResolveInflight.delete(key)
+        );
+      }
     }
 
     const baseQueryParts = [
@@ -1334,9 +1334,31 @@ export const api = {
     const apiPath = bypassCache
       ? `${persistPath}&_r=${Date.now()}`
       : persistPath;
-    const controller = new AbortController();
     const hasCustomKeyword = Boolean(customKeyword && customKeyword.trim());
     const canPersistVod = !hasCustomKeyword && disabledIds.length === 0;
+
+    if (bypassCache) {
+      const data = await fetchJsonWithLocalFallback<VodResolveResponse>(
+        apiPath,
+        (d) => Array.isArray(d?.sources) && d.sources.length > 0,
+        signal,
+        !hasCustomKeyword
+      );
+      if (data && Array.isArray(data.sources) && data.sources.length > 0) {
+        setBoundedCache(vodResolveCache, key, data, 80);
+        if (canPersistVod) {
+          writePersistentCache(
+            "local",
+            persistPath,
+            data,
+            data.isOngoing ? ONGOING_VOD_RESOLVE_TTL_MS : VOD_RESOLVE_TTL_MS
+          );
+        }
+      }
+      return data;
+    }
+
+    const controller = new AbortController();
     const promise = fetchJsonWithLocalFallback<VodResolveResponse>(
       apiPath,
       (d) => Array.isArray(d?.sources) && d.sources.length > 0,
@@ -1431,18 +1453,19 @@ export const api = {
     },
     signal?: AbortSignal
   ): Promise<DanmakuResponse> {
-    const queryParts = [
-      `type=${encodeURIComponent(params.type)}`,
-      `title=${encodeURIComponent(params.title)}`,
-    ];
-    if (params.id !== undefined && String(params.id).trim() !== "") {
-      queryParts.push(`id=${encodeURIComponent(String(params.id).trim())}`);
-    }
-    if (params.enTitle) {
-      queryParts.push(`enTitle=${encodeURIComponent(params.enTitle)}`);
-    }
-    if (params.year) {
-      queryParts.push(`year=${encodeURIComponent(params.year)}`);
+    const rawId = params.id !== undefined ? String(params.id).trim() : "";
+    const numericId = /^\d+$/.test(rawId) ? rawId : "";
+    const queryParts = [`type=${encodeURIComponent(params.type)}`];
+    if (numericId) {
+      queryParts.push(`id=${encodeURIComponent(numericId)}`);
+    } else {
+      queryParts.push(`title=${encodeURIComponent(params.title)}`);
+      if (params.enTitle) {
+        queryParts.push(`enTitle=${encodeURIComponent(params.enTitle)}`);
+      }
+      if (params.year) {
+        queryParts.push(`year=${encodeURIComponent(params.year)}`);
+      }
     }
     if (params.type === "tv") {
       if (params.season && params.season > 0) {

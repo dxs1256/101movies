@@ -339,20 +339,26 @@ export const onRequest: PagesFunction = async (context) => {
   const body = await response.arrayBuffer();
 
   if (response.status === 200 && cache && cacheKey) {
-    const toStore = buildEdgeCacheResponse(
-      new Response(body, {
-        status: response.status,
-        statusText: response.statusText,
-      }),
-      headers
+    const { freshSec } = parseCacheControlTtl(
+      headers.get("Cache-Control") || ""
     );
-    if (toStore) {
-      if (context.waitUntil) {
-        try {
-          context.waitUntil(cache.put(cacheKey, toStore));
-        } catch {}
-      } else {
-        cache.put(cacheKey, toStore).catch(() => {});
+    // Do not let a ?_r= retry returning a short s-maxage=60 empty fallback overwrite good cache
+    if (!(bypassCacheRead && freshSec < 300)) {
+      const toStore = buildEdgeCacheResponse(
+        new Response(body, {
+          status: response.status,
+          statusText: response.statusText,
+        }),
+        headers
+      );
+      if (toStore) {
+        if (context.waitUntil) {
+          try {
+            context.waitUntil(cache.put(cacheKey, toStore));
+          } catch {}
+        } else {
+          cache.put(cacheKey, toStore).catch(() => {});
+        }
       }
     }
   }

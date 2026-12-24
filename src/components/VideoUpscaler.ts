@@ -192,13 +192,6 @@ export function createVideoUpscaler(
     }
   };
 
-  const clearCanvasElement = () => {
-    if (canvas) {
-      canvas.remove();
-      canvas = null;
-    }
-  };
-
   const teardownSession = () => {
     sessionSeq += 1;
     isStarting = false;
@@ -254,7 +247,6 @@ export function createVideoUpscaler(
     if (isAbove1080p(video)) {
       // Stream exceeds 1080p (2K/4K) - keep raw video active and suspend canvas
       enabled = false;
-      clearCanvasElement();
       teardownSession();
       options.onDisable?.();
       return;

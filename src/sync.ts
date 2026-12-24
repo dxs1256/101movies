@@ -840,11 +840,20 @@ async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
       : hadPendingOffline
       ? readJsonArray(WATCH_LATER_KEY)
       : undefined;
-  // When recovering offline edits, force merge mode so concurrent updates from other devices are never wiped
-  const effectiveHistoryMode = hadPendingOffline
-    ? "merge"
-    : opts.historyMode;
-  const effectiveSavedMode = hadPendingOffline ? "merge" : opts.savedMode;
+  // When recovering offline edits, force merge mode so concurrent updates from other devices are never wiped,
+  // but never downgrade an explicit "replace" push (Delete / Clear).
+  const effectiveHistoryMode =
+    opts.historyMode === "replace"
+      ? "replace"
+      : hadPendingOffline
+      ? "merge"
+      : opts.historyMode;
+  const effectiveSavedMode =
+    opts.savedMode === "replace"
+      ? "replace"
+      : hadPendingOffline
+      ? "merge"
+      : opts.savedMode;
 
   pushInflightCount++;
   try {

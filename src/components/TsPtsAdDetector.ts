@@ -689,7 +689,7 @@ export function createTsPtsAdDetector(
     internalSkipTimer = setTimeout(() => {
       clearInternalSkipTimer();
       isInternalSkip = false;
-    }, 300);
+    }, 4000);
   };
 
   function checkAndSkip(trigger: "detected" | "timeupdate" | "seek" | "timer"): void {

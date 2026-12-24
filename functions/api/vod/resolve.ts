@@ -67,7 +67,7 @@ export const onRequestGet: PagesFunction = async (context) => {
       : !hasSources
       ? "public, max-age=0, s-maxage=60"
       : resolved.isOngoing
-      ? "public, max-age=600, s-maxage=1800, stale-while-revalidate=7200"
+      ? "public, max-age=600, s-maxage=3600, stale-while-revalidate=7200"
       : isPastMovie
       ? "public, max-age=3600, s-maxage=43200, stale-while-revalidate=86400"
       : "public, max-age=1800, s-maxage=21600, stale-while-revalidate=86400";
