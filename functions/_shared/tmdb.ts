@@ -134,9 +134,11 @@ async function fetchTmdbJson(
 ): Promise<any> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (allow404 && res.status === 404) {
+    await res.body?.cancel().catch(() => {});
     return { success: false, _notFound: true };
   }
   if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
     throw new Error(`TMDB HTTP ${res.status}`);
   }
   return res.json();

@@ -2451,6 +2451,7 @@ async function fetchRawVodSiteBatch(
     });
 
     if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
       recordSiteFailure(site.id);
       onOutcome?.("error");
       return null;

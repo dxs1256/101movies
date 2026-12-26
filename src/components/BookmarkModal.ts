@@ -197,6 +197,8 @@ export function openBookmarkModal(
     (e: KeyboardEvent) => {
       if (
         e.key === "Escape" ||
+        e.key === "BrowserBack" ||
+        e.key === "GoBack" ||
         e.keyCode === 10009 ||
         e.key === "XF86Back"
       ) {
@@ -205,7 +207,7 @@ export function openBookmarkModal(
         handleClose();
       }
     },
-    { signal }
+    { capture: true, signal }
   );
 
   requestAnimationFrame(() => {

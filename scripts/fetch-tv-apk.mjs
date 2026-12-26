@@ -5,16 +5,16 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-const APK_URL =
-  process.env.TV_APK_URL ||
-  "https://github.com/dxs1256/101movies/releases/latest/download/101movies-tv.apk";
+const APK_URLS = [
+  process.env.TV_APK_URL?.trim(),
+  "https://github.com/dxs1256/101movies/releases/latest/download/101movies-tv.apk",
+  "https://github.com/dxs1256/101movies/releases/download/tv-v1.0.1/101movies-tv.apk",
+].filter((url, idx, arr) => Boolean(url) && arr.indexOf(url) === idx);
 const DIST_APK = path.join(repoRoot, "dist", "downloads", "101movies-tv.apk");
-const LOCAL_FALLBACK_APK = path.join(
-  repoRoot,
-  "android-tv",
-  "build",
-  "101movies-tv-release.apk"
-);
+const LOCAL_FALLBACK_APKS = [
+  path.join(repoRoot, "android-tv", "build", "101movies-tv-release.apk"),
+  path.join(repoRoot, "android-tv", "build", "101movies-tv.apk"),
+];
 
 function isValidApkBuffer(buf) {
   return (
@@ -54,15 +54,23 @@ async function main() {
     );
   }
 
-  if (fs.existsSync(LOCAL_FALLBACK_APK)) {
-    const fallbackBuf = fs.readFileSync(LOCAL_FALLBACK_APK);
-    if (isValidApkBuffer(fallbackBuf)) {
-      fs.writeFileSync(DIST_APK, fallbackBuf);
-      console.log(
-        `[fetch-tv-apk] Copied local fallback -> dist/downloads/101movies-tv.apk (${fallbackBuf.length} bytes)`
-      );
-      return;
+  for (const fallbackPath of LOCAL_FALLBACK_APKS) {
+    if (fs.existsSync(fallbackPath)) {
+      const fallbackBuf = fs.readFileSync(fallbackPath);
+      if (isValidApkBuffer(fallbackBuf)) {
+        fs.writeFileSync(DIST_APK, fallbackBuf);
+        console.log(
+          `[fetch-tv-apk] Copied local fallback -> dist/downloads/101movies-tv.apk (${fallbackBuf.length} bytes)`
+        );
+        return;
+      }
     }
+  }
+
+  if (process.env.CF_PAGES === "1") {
+    throw new Error(
+      "[fetch-tv-apk] Failed to fetch release APK on Cloudflare Pages build; aborting to prevent SPA HTML fallback"
+    );
   }
 
   console.warn(

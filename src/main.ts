@@ -104,10 +104,15 @@ function isVisibleFocusable(el: HTMLElement): boolean {
 
 function getSpatialCandidates(): HTMLElement[] {
   // Scope focus traversal when a modal, episode popover, or speed menu overlay is active
+  const npPopover = document.querySelector<HTMLElement>(".now-playing-popover:not([hidden])");
+  const npHasFocusable = Boolean(
+    npPopover?.querySelector('a[href], button:not(:disabled), input:not(:disabled), [tabindex="0"]')
+  );
   const scope: ParentNode =
     document.querySelector(".modal-backdrop") ||
     document.querySelector(".episodes-popover") ||
-    document.querySelector(".now-playing-popover:not([hidden])") ||
+    (npHasFocusable ? npPopover : null) ||
+    document.querySelector(".pctrl-react-menu:not([hidden])") ||
     document.querySelector(".pctrl-menu:not([hidden])") ||
     document;
 
@@ -135,8 +140,12 @@ function findBestSpatialCandidate(
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
 
+  const inMediaGridHorizontal =
+    Boolean(current.closest(".media-grid")) && (dir === "left" || dir === "right");
+
   for (const cand of candidates) {
     if (cand === current) continue;
+    if (inMediaGridHorizontal && !cand.closest(".media-grid")) continue;
     const r = cand.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
@@ -184,6 +193,7 @@ function findBestSpatialCandidate(
     }
 
     if (!valid) continue;
+    if (inMediaGridHorizontal && sameBandOverlap <= 0) continue;
 
     // Heavily favor elements aligned in the same row/column before jumping across sections
     const bandPenalty = sameBandOverlap > 0 ? 0 : 1000;
@@ -265,14 +275,22 @@ function attachSpatialNavigation() {
       return;
     }
 
-    // Inside text input: keep ArrowLeft/ArrowRight/ArrowUp for caret except Sync code input ArrowUp
+    // Inside text/range input: keep ArrowLeft/ArrowRight for caret/slider; allow ArrowUp/Down escape on select inputs
     if (
       active instanceof HTMLInputElement ||
       active instanceof HTMLTextAreaElement
     ) {
+      const isRange = active instanceof HTMLInputElement && active.type === "range";
       const allowArrowUp =
-        dir === "up" && active.classList.contains("sync-code-input");
-      if (!allowArrowUp && (dir === "left" || dir === "right" || dir === "up")) {
+        dir === "up" &&
+        (isRange ||
+          active.classList.contains("sync-code-input") ||
+          active.classList.contains("wp-code-input") ||
+          active.id === "manual-search-input");
+      if (isRange && (dir === "left" || dir === "right")) {
+        return;
+      }
+      if (!isRange && !allowArrowUp && (dir === "left" || dir === "right" || dir === "up")) {
         return;
       }
     }

@@ -207,6 +207,11 @@ function isBlockedIpv6(host: string): boolean {
     const ipv4 = `${(w[6] >> 8) & 0xff}.${w[6] & 0xff}.${(w[7] >> 8) & 0xff}.${w[7] & 0xff}`;
     return isBlockedIpv4(ipv4);
   }
+  // IPv4-translated (::ffff:0:0:0/96)
+  if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0xffff && w[5] === 0) {
+    const ipv4 = `${(w[6] >> 8) & 0xff}.${w[6] & 0xff}.${(w[7] >> 8) & 0xff}.${w[7] & 0xff}`;
+    return isBlockedIpv4(ipv4);
+  }
   // NAT64 well-known prefix (64:ff9b::/96) embedding IPv4 in low 32 bits
   if (
     w[0] === 0x0064 &&
@@ -221,6 +226,12 @@ function isBlockedIpv6(host: string): boolean {
   }
   // NAT64 local-use prefix (64:ff9b:1::/48)
   if (w[0] === 0x0064 && w[1] === 0xff9b && w[2] === 0x0001) return true;
+  // Discard-only prefix (100::/64)
+  if (w[0] === 0x0100 && w[1] === 0 && w[2] === 0 && w[3] === 0) return true;
+  // Teredo (2001::/32)
+  if (w[0] === 0x2001 && w[1] === 0) return true;
+  // 6to4 (2002::/16)
+  if (w[0] === 0x2002) return true;
   // Unique local (fc00::/7)
   if ((w[0] & 0xfe00) === 0xfc00) return true;
   // Link-local (fe80::/10)
@@ -675,11 +686,13 @@ export async function fetchWithSafeRedirects(
 ): Promise<{ response: Response; finalUrl: URL }> {
   let currentUrl = initialUrl;
 
+  const deadline = Date.now() + timeoutMs;
   for (let hop = 0; hop <= maxRedirects; hop++) {
+    const remainingMs = Math.max(100, deadline - Date.now());
     const res = await fetch(currentUrl.toString(), {
       headers,
       redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(remainingMs),
     });
 
     if (
@@ -738,9 +751,11 @@ export interface VodProxyRequestOptions {
 export async function handleVodProxyRequest(
   opts: VodProxyRequestOptions
 ): Promise<Response> {
-  const corsHeaders = buildProxyCorsHeaders(
-    opts.allowedCorsOrigin || opts.reqOrigin
-  );
+  const corsHeaders = {
+    ...buildProxyCorsHeaders(opts.allowedCorsOrigin || opts.reqOrigin),
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+  };
   const effectiveMode: "full" | "manifest" =
     !opts.manifestOnlyEnforced && opts.mode === "full" ? "full" : "manifest";
   const validation = validateProxyTargetUrl(opts.targetUrl);
@@ -946,7 +961,7 @@ export async function handleVodProxyRequest(
       }
 
       const responseHeaders = new Headers(corsHeaders);
-      if (contentType) responseHeaders.set("Content-Type", contentType);
+      responseHeaders.set("Content-Type", "application/octet-stream");
       responseHeaders.set("Content-Length", String(buf.byteLength));
       if (
         upstream.status === 200 &&
@@ -1004,7 +1019,7 @@ export async function handleVodProxyRequest(
           });
         }
         const keyHeaders = new Headers(corsHeaders);
-        if (contentType) keyHeaders.set("Content-Type", contentType);
+        keyHeaders.set("Content-Type", "application/octet-stream");
         keyHeaders.set("Content-Length", String(keyBuf.byteLength));
         if (upstream.status === 200) {
           keyHeaders.set("Cache-Control", "public, max-age=3600");
@@ -1122,7 +1137,7 @@ export async function handleVodProxyRequest(
         });
       }
       const keyHeaders = new Headers(corsHeaders);
-      if (contentType) keyHeaders.set("Content-Type", contentType);
+      keyHeaders.set("Content-Type", "application/octet-stream");
       keyHeaders.set("Content-Length", String(fullBuf.byteLength));
       if (upstream.status === 200) {
         keyHeaders.set("Cache-Control", "public, max-age=3600");
@@ -1163,7 +1178,7 @@ export async function handleVodProxyRequest(
         headers: corsHeaders,
       });
     }
-    return new Response(err?.message || "Proxy fetch failed", {
+    return new Response("Upstream proxy error", {
       status: 502,
       headers: corsHeaders,
     });

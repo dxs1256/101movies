@@ -50,7 +50,7 @@ export const onRequestGet: PagesFunction = async (context) => {
       console.error(err);
       return Response.json(
         { error: "Failed to fetch HK dramas from TMDB" },
-        { status: 500 }
+        { status: 500, headers: { "Cache-Control": "no-store" } }
       );
     }
   }
@@ -81,6 +81,9 @@ export const onRequestGet: PagesFunction = async (context) => {
     });
   } catch (err: any) {
     console.error(err);
-    return Response.json({ error: "Failed to fetch from TMDB" }, { status: 500 });
+    return Response.json(
+      { error: "Failed to fetch from TMDB" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
   }
 };

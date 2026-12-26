@@ -669,13 +669,16 @@ async function resolveSplitCourCandidate(
   try {
     const timeoutMs = Math.min(2_500, Math.max(1_200, remaining - 1_500));
     const searchUrl = `${DANDAN_SEARCH_MIRROR_URL}?path=${encodeURIComponent(
-      `/v2/search/anime?keyword=${title}`
+      `/v2/search/anime?keyword=${encodeURIComponent(title)}`
     )}`;
     const res = await fetch(searchUrl, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
     const json: any = await res.json();
     const animes = Array.isArray(json?.animes)
       ? (json.animes as DandanSearchAnimeEntry[])
@@ -733,6 +736,7 @@ export async function fetchDanmuForMedia(
     });
 
     if (!matchRes.ok) {
+      await matchRes.body?.cancel().catch(() => {});
       return {
         transientError:
           matchRes.status >= 500 ||
@@ -804,6 +808,7 @@ export async function fetchDanmuForMedia(
     });
 
     if (!commentRes.ok) {
+      await commentRes.body?.cancel().catch(() => {});
       return {
         transientError:
           commentRes.status >= 500 ||
@@ -882,9 +887,10 @@ export async function fetchDanmuForMedia(
           false
         );
         if (splitOutcome.result) return splitOutcome.result;
+        if (splitOutcome.transientError) hadError = true;
       }
     } catch {
-      // Fall back gracefully below
+      hadError = true;
     }
   }
 
@@ -892,6 +898,7 @@ export async function fetchDanmuForMedia(
     try {
       const fallbackOutcome = await fetchCommentsForMatch(heldFallback, deadline);
       if (fallbackOutcome.result) return fallbackOutcome.result;
+      if (fallbackOutcome.transientError) hadError = true;
     } catch {
       hadError = true;
     }

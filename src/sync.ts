@@ -855,6 +855,33 @@ async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
       ? "merge"
       : opts.savedMode;
 
+  let payloadSaved = effectiveSaved;
+  let bodyJson = JSON.stringify({
+    history: effectiveHistory,
+    saved: payloadSaved,
+    historyMode: effectiveHistoryMode,
+    savedMode: effectiveSavedMode,
+  });
+  let omittedSavedForKeepalive = false;
+  if (opts.keepalive && payloadSaved !== undefined) {
+    const byteLen =
+      typeof TextEncoder === "function"
+        ? new TextEncoder().encode(bodyJson).byteLength
+        : bodyJson.length * 2;
+    if (byteLen > 60_000) {
+      // Chromium rejects fetch keepalive bodies > 64 KiB; send history now and keep pending flag
+      // so the full Saved + History merge flushes on the next page visit.
+      payloadSaved = undefined;
+      omittedSavedForKeepalive = true;
+      setPendingSyncPush(true);
+      bodyJson = JSON.stringify({
+        history: effectiveHistory,
+        historyMode: effectiveHistoryMode,
+        savedMode: effectiveSavedMode,
+      });
+    }
+  }
+
   pushInflightCount++;
   try {
     const { res, quotaOrUnavailable, offline } = await syncFetch(
@@ -866,12 +893,7 @@ async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
           Authorization: `Bearer ${groupId}`,
         },
         keepalive: Boolean(opts.keepalive),
-        body: JSON.stringify({
-          history: effectiveHistory,
-          saved: effectiveSaved,
-          historyMode: effectiveHistoryMode,
-          savedMode: effectiveSavedMode,
-        }),
+        body: bodyJson,
       }
     );
     if (quotaOrUnavailable && !offline) {
@@ -907,7 +929,10 @@ async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
     setLocalUpdatedAt(data.updatedAt);
     lastPullAt = Date.now();
     clearSyncPaused();
-    if (hadPendingOffline || opts.keepalive || opts.markPendingBeforeFlight) {
+    if (
+      !omittedSavedForKeepalive &&
+      (hadPendingOffline || opts.keepalive || opts.markPendingBeforeFlight)
+    ) {
       setPendingSyncPush(false);
       if (hadPendingOffline) {
         notifySyncUpdated();

@@ -356,21 +356,33 @@ export function createPlayerControls(
   const showControls = (keepOpen = false) => {
     if (destroyed) return;
     clearControlsTimer();
+    const hasFocusInBar = Boolean(
+      document.activeElement && bar.contains(document.activeElement)
+    );
     const pinned =
-      video.paused || video.ended || isDraggingSeek || menuOpen || pointerOverBar;
+      video.paused ||
+      video.ended ||
+      isDraggingSeek ||
+      menuOpen ||
+      pointerOverBar ||
+      hasFocusInBar;
 
     if (keepOpen || pinned) {
       setControlsVisibleClass(true);
       if (!pinned) {
         const delayMs = isRecentTouch() ? 3500 : 2500;
         controlsTimer = setTimeout(() => {
+          const stillFocusedInBar = Boolean(
+            document.activeElement && bar.contains(document.activeElement)
+          );
           if (
             !destroyed &&
             !video.paused &&
             !video.ended &&
             !isDraggingSeek &&
             !menuOpen &&
-            !pointerOverBar
+            !pointerOverBar &&
+            !stillFocusedInBar
           ) {
             setControlsVisibleClass(false);
           }
@@ -1167,8 +1179,19 @@ export function createPlayerControls(
     { signal }
   );
 
-  // Show control bar when navigating inside via Smart TV / keyboard focus
+  // Show control bar when navigating inside via Smart TV / keyboard focus (Chromium 56 lacks :focus-within)
   container.addEventListener("focusin", () => showControls(true), { signal });
+  bar.addEventListener(
+    "focusout",
+    () => {
+      window.setTimeout(() => {
+        if (!destroyed && !(document.activeElement && bar.contains(document.activeElement))) {
+          showControls(true);
+        }
+      }, 0);
+    },
+    { signal }
+  );
 
   // Outside click & Escape/Back close speed popover
   document.addEventListener(
@@ -1203,11 +1226,20 @@ export function createPlayerControls(
       }
       if (
         (e.key === "ArrowUp" || e.key === "ArrowDown") &&
-        !options.isFullscreen() &&
-        !container.classList.contains("is-controls-visible") &&
         !document.querySelector(".modal-backdrop, .episodes-popover")
       ) {
-        showControls(true);
+        if (options.isFullscreen()) {
+          if (!(document.activeElement && bar.contains(document.activeElement))) {
+            e.preventDefault();
+            showControls(true);
+            const focusTarget =
+              bar.querySelector<HTMLElement>(".pctrl-play-btn:not(:disabled)") ||
+              bar.querySelector<HTMLElement>("button:not(:disabled)");
+            focusTarget?.focus({ preventScroll: true });
+          }
+        } else if (!container.classList.contains("is-controls-visible")) {
+          showControls(true);
+        }
       }
     },
     { capture: true, signal }

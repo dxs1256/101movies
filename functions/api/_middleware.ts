@@ -175,6 +175,18 @@ export const onRequest: PagesFunction = async (context) => {
     }
 
     if (isVodProxy && context.request.method === "GET") {
+      const fetchDest = (context.request.headers.get("Sec-Fetch-Dest") || "").toLowerCase();
+      const fetchMode = (context.request.headers.get("Sec-Fetch-Mode") || "").toLowerCase();
+      if (fetchDest === "document" || fetchMode === "navigate") {
+        const navErr = buildForbiddenResponse(
+          url,
+          "document-navigation-forbidden",
+          allowedCorsOrigin
+        );
+        navErr.headers.set("X-Content-Type-Options", "nosniff");
+        navErr.headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+        return navErr;
+      }
       if (signingSecret) {
         const sigCheck = await verifyVodProxySignatureDetailed(
           url,
@@ -182,10 +194,14 @@ export const onRequest: PagesFunction = async (context) => {
           true
         );
         if (!sigCheck.ok) {
-          return buildForbiddenResponse(url, sigCheck.reason || "sig-invalid");
+          return buildForbiddenResponse(
+            url,
+            sigCheck.reason || "sig-invalid",
+            allowedCorsOrigin
+          );
         }
       } else if (!guard.allowed) {
-        return buildForbiddenResponse(url, "origin-forbidden");
+        return buildForbiddenResponse(url, "origin-forbidden", allowedCorsOrigin);
       }
       ((context.data as Record<string, unknown>) ||= {}).vodProxyAuth = {
         allowedCorsOrigin,
