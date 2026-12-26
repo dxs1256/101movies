@@ -225,6 +225,7 @@ export const GRID_ROWS_CLASS: Record<number, string> = {
   1: "grid-rows-1",
   2: "grid-rows-2",
   3: "grid-rows-3",
+  4: "grid-rows-4",
 };
 
 /**
@@ -280,6 +281,10 @@ export function computeCategoryPillLayout(
   return { pillWidth: 78, autoWidth: true };
 }
 
+// Show the year subtitle only once natural poster ratio reaches 1.42;
+// capping compact-meta posters at 1.42 keeps poster height strictly non-decreasing across the transition.
+const COMPACT_META_RATIO = 1.42;
+
 export function getGridLayout(
   width: number,
   height: number,
@@ -314,7 +319,7 @@ export function getGridLayout(
     const cols = width >= 768 ? 6 : width >= 640 ? 3 : 2;
     const cardW = (availW - (cols - 1) * colGap) / cols;
     const rawPosterH = availH - fullTextH;
-    const compactMeta = rawPosterH / cardW < 1.32;
+    const compactMeta = rawPosterH / cardW < COMPACT_META_RATIO;
     return { cols, rows: 1, compactMeta };
   }
 
@@ -329,6 +334,19 @@ export function getGridLayout(
     candidates = [[3, 2], [3, 3]];
   } else {
     candidates = [[2, 2], [2, 3]];
+  }
+
+  // Allow 4-row layouts on tall portrait screens (rotated PC monitors, tall tablets)
+  if (height > width) {
+    if (width >= 1024) {
+      candidates.push([5, 4], [4, 4]);
+    } else if (width >= 768) {
+      candidates.push([4, 4], [3, 4]);
+    } else if (width >= 640) {
+      candidates.push([3, 4]);
+    } else {
+      candidates.push([2, 4]);
+    }
   }
 
   let best: {
@@ -366,18 +384,30 @@ export function getGridLayout(
     const [cols, rows] = candidates[0];
     const cardW = (availW - (cols - 1) * colGap) / cols;
     const rawPosterH = (availH - (rows - 1) * rowGap - rows * fullTextH) / rows;
-    const compactMeta = rawPosterH / cardW < 1.32;
-    return { cols, rows, compactMeta };
+    const compactMeta = rawPosterH / cardW < COMPACT_META_RATIO;
+    let maxGridHeight: number | undefined;
+    if (compactMeta) {
+      const rawCompH =
+        (availH - (rows - 1) * rowGap - rows * compactTextH) / rows;
+      const actualH = Math.min(cardW * COMPACT_META_RATIO, rawCompH);
+      const compGridH = Math.round(
+        rows * (actualH + compactTextH) + (rows - 1) * rowGap
+      );
+      if (compGridH < availH - 2) {
+        maxGridHeight = compGridH;
+      }
+    }
+    return { cols, rows, maxGridHeight, compactMeta };
   }
 
-  // Adaptive compact meta: hide the year subtitle when posters get squarish (ratio < 1.32)
-  // so posters reclaim +16px (mobile) / +20px (desktop) of vertical height per row.
-  const compactMeta = best.ratio < 1.32;
+  // Adaptive compact meta: hide the year subtitle when natural poster ratio < COMPACT_META_RATIO
+  // and cap compact posters at COMPACT_META_RATIO so taller screens never render shorter posters.
+  const compactMeta = best.ratio < COMPACT_META_RATIO;
   let finalGridH = best.gridH;
   if (compactMeta) {
     const rawPosterH =
       (availH - (best.rows - 1) * rowGap - best.rows * compactTextH) / best.rows;
-    const posterH = Math.min(best.cardW * 1.75, rawPosterH);
+    const posterH = Math.min(best.cardW * COMPACT_META_RATIO, rawPosterH);
     finalGridH = Math.round(
       best.rows * (posterH + compactTextH) + (best.rows - 1) * rowGap
     );

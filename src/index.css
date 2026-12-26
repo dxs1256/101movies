@@ -1435,6 +1435,11 @@ svg {
   margin-bottom: 12px;
 }
 
+.media-grid.grid-rows-4 > * {
+  height: calc((100% - 37px) / 4);
+  margin-bottom: 12px;
+}
+
 @media (min-width: 640px) {
   /* 640px..767px: colGap 20px, rowGap 16px */
   .media-grid.grid-cols-2 > * {
@@ -1496,6 +1501,11 @@ svg {
 
   .media-grid.grid-rows-3 > * {
     height: calc((100% - 33px) / 3);
+    margin-bottom: 16px;
+  }
+
+  .media-grid.grid-rows-4 > * {
+    height: calc((100% - 49px) / 4);
     margin-bottom: 16px;
   }
 }
@@ -1563,6 +1573,11 @@ svg {
     height: calc((100% - 41px) / 3);
     margin-bottom: 20px;
   }
+
+  .media-grid.grid-rows-4 > * {
+    height: calc((100% - 61px) / 4);
+    margin-bottom: 20px;
+  }
 }
 
 /* Remove bottom margin on last row in Flexbox fallback */
@@ -1579,7 +1594,14 @@ svg {
 .media-grid.grid-cols-5.grid-rows-3 > *:nth-child(n+11),
 .media-grid.grid-cols-6.grid-rows-3 > *:nth-child(n+13),
 .media-grid.grid-cols-7.grid-rows-3 > *:nth-child(n+15),
-.media-grid.grid-cols-8.grid-rows-3 > *:nth-child(n+17) {
+.media-grid.grid-cols-8.grid-rows-3 > *:nth-child(n+17),
+.media-grid.grid-cols-2.grid-rows-4 > *:nth-child(n+7),
+.media-grid.grid-cols-3.grid-rows-4 > *:nth-child(n+10),
+.media-grid.grid-cols-4.grid-rows-4 > *:nth-child(n+13),
+.media-grid.grid-cols-5.grid-rows-4 > *:nth-child(n+16),
+.media-grid.grid-cols-6.grid-rows-4 > *:nth-child(n+19),
+.media-grid.grid-cols-7.grid-rows-4 > *:nth-child(n+22),
+.media-grid.grid-cols-8.grid-rows-4 > *:nth-child(n+25) {
   margin-bottom: 0;
 }
 
@@ -1636,6 +1658,9 @@ svg {
   }
   .media-grid.grid-rows-3 {
     grid-template-rows: repeat(3, minmax(0, 1fr));
+  }
+  .media-grid.grid-rows-4 {
+    grid-template-rows: repeat(4, minmax(0, 1fr));
   }
 
   .media-grid.grid-cols-2 > *,
