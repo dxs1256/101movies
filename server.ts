@@ -11,6 +11,8 @@ import {
   fetchOgMediaMetadata,
   fetchTmdb as fetchSharedTmdb,
   fetchTrendingRegion,
+  getRegionalCategoryConfig,
+  isRegionalCategory,
   resolveTmdbGenre,
 } from "./functions/_shared/tmdb";
 import { searchTmdbWithVodAvailability } from "./functions/_shared/tmdbSearch";
@@ -83,7 +85,7 @@ async function startServer() {
   app.get("/api/tmdb/trending/movie", async (req, res) => {
     const genre = req.query.genre ? String(req.query.genre).trim() : "";
     const genreLower = genre.toLowerCase();
-    if (genreLower === "hk" || genreLower === "cn") {
+    if (isRegionalCategory(genreLower)) {
       if (!TMDB_API_KEY) return res.json({ results: [] });
       try {
         const results = await fetchTrendingRegion("movie", TMDB_API_KEY, genreLower);
@@ -114,7 +116,7 @@ async function startServer() {
   app.get("/api/tmdb/trending/tv", async (req, res) => {
     const genre = req.query.genre ? String(req.query.genre).trim() : "";
     const genreLower = genre.toLowerCase();
-    if (genreLower === "hk" || genreLower === "cn") {
+    if (isRegionalCategory(genreLower)) {
       if (!TMDB_API_KEY) return res.json({ results: [] });
       try {
         const results = await fetchTrendingRegion("tv", TMDB_API_KEY, genreLower);
@@ -182,20 +184,21 @@ async function startServer() {
         ? `first_air_date_year=${encodeURIComponent(year)}`
         : `primary_release_year=${encodeURIComponent(year)}`;
     const genreLower = genre.toLowerCase();
-    const isHk = genreLower === "hk";
-    const isCn = genreLower === "cn";
-    const isRegional = isHk || isCn;
+    const regionalCfg = isRegionalCategory(genreLower)
+      ? getRegionalCategoryConfig(genreLower, type)
+      : null;
     let genreParam = "";
-    if (isHk) {
-      genreParam = "&with_origin_country=HK&with_original_language=cn%7Czh%7Cyue";
-    } else if (isCn) {
-      genreParam = "&with_origin_country=CN%7CHK%7CTW&with_original_language=cn%7Czh%7Cyue";
+    if (regionalCfg) {
+      genreParam = `&with_origin_country=${regionalCfg.originCountry}&with_original_language=${regionalCfg.originalLanguageParam}`;
+      if (regionalCfg.withoutGenres) {
+        genreParam += `&without_genres=${encodeURIComponent(regionalCfg.withoutGenres)}`;
+      }
     } else if (genre && genre !== "all") {
       const resolvedGenre = resolveTmdbGenre(type, genre);
       genreParam = `&with_genres=${encodeURIComponent(resolvedGenre)}`;
     }
-    const minVotes = isRegional ? 1 : 3;
-    const discoverMinVotes = isRegional ? 1 : 10;
+    const minVotes = regionalCfg ? regionalCfg.filterMinVotes : 3;
+    const discoverMinVotes = regionalCfg ? regionalCfg.discoverMinVotes : 10;
     fetchTmdb(
       `/discover/${type}?sort_by=popularity.desc&vote_count.gte=${discoverMinVotes}&${yearParam}${genreParam}`,
       res,

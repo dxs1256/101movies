@@ -10,7 +10,7 @@ import { createMediaCard } from "../components/MediaCard";
 import { openSyncModal, type SyncModalController } from "../components/SyncModal";
 import { getLocalizedCategories, t } from "../i18n";
 import { icons } from "../icons";
-import { MediaItem, normalizeCategoryId } from "../types";
+import { MEDIA_CATEGORIES, MediaItem, normalizeCategoryId } from "../types";
 import {
   GRID_COLS_CLASS,
   GRID_ROWS_CLASS,
@@ -23,6 +23,8 @@ import {
   createPillTrack,
   observeResponsiveGrid,
   renderSkeletonCards,
+  safeLocalGet,
+  safeLocalSet,
   safeSessionGet,
 } from "../utils";
 
@@ -42,15 +44,19 @@ export function mount(container: HTMLElement): ViewCleanup {
     { id: "tv", label: t("type.shows") },
   ];
 
-  let mediaType: "movie" | "tv" =
-    safeSessionGet("trending_media_type") === "tv" ? "tv" : "movie";
-  let category =
-    normalizeCategoryId(
-      safeSessionGet("home_category") ||
-        safeSessionGet(
-          mediaType === "tv" ? "home_tv_category" : "home_movie_category"
-        )
-    ) || "all";
+  const storedMediaType =
+    safeLocalGet("trending_media_type") ?? safeSessionGet("trending_media_type");
+  let mediaType: "movie" | "tv" = storedMediaType === "tv" ? "tv" : "movie";
+  const rawCategory =
+    safeLocalGet("home_category") ??
+    safeSessionGet("home_category") ??
+    safeSessionGet(
+      mediaType === "tv" ? "home_tv_category" : "home_movie_category"
+    );
+  const normalizedCategory = normalizeCategoryId(rawCategory) || "all";
+  let category = MEDIA_CATEGORIES.some((c) => c.id === normalizedCategory)
+    ? normalizedCategory
+    : "all";
 
   let trendingMovies: MediaItem[] = api.getCachedTrendingMovies(category) || [];
   let trendingTV: MediaItem[] = api.getCachedTrendingTV(category) || [];
@@ -59,12 +65,22 @@ export function mount(container: HTMLElement): ViewCleanup {
   let loadedMovieCategory = trendingMovies.length > 0 ? category : "";
   let loadedTvCategory = trendingTV.length > 0 ? category : "";
 
-  const getStorageKey = () => `trending_page_${mediaType}_${category}`;
+  const TRENDING_PAGE_KEY = "trending_page";
 
   const readSavedPage = () => {
-    const saved = safeSessionGet(getStorageKey());
+    const saved = safeSessionGet(TRENDING_PAGE_KEY);
     const parsed = saved ? parseInt(saved, 10) : 0;
-    return Number.isNaN(parsed) ? 0 : parsed;
+    return Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
+  };
+
+  const persistPage = (val: number) => {
+    try {
+      if (val > 0) {
+        sessionStorage.setItem(TRENDING_PAGE_KEY, String(val));
+      } else {
+        sessionStorage.removeItem(TRENDING_PAGE_KEY);
+      }
+    } catch {}
   };
 
   let page = readSavedPage();
@@ -109,10 +125,9 @@ export function mount(container: HTMLElement): ViewCleanup {
       () => {
         if (mediaType === ty.id) return;
         mediaType = ty.id;
-        try {
-          sessionStorage.setItem("trending_media_type", mediaType);
-        } catch {}
-        page = readSavedPage();
+        safeLocalSet("trending_media_type", mediaType);
+        page = 0;
+        persistPage(0);
         updateMediaToggle();
         if (mediaType === "movie") {
           if (!moviesRequested || loadedMovieCategory !== category || errorMovies) {
@@ -145,16 +160,16 @@ export function mount(container: HTMLElement): ViewCleanup {
       ? CATEGORY_PILL_WIDTH_MOBILE
       : CATEGORY_PILL_WIDTH_DESKTOP,
     trackClass: "pill-track--category",
+    autoWidth: true,
     leftAriaLabel: t("common.scrollCatsLeft"),
     rightAriaLabel: t("common.scrollCatsRight"),
     onSelect: (id) => {
       const activeError = mediaType === "movie" ? errorMovies : errorTV;
       if (category === id && !activeError) return;
       category = id;
-      try {
-        sessionStorage.setItem("home_category", id);
-      } catch {}
-      page = readSavedPage();
+      safeLocalSet("home_category", id);
+      page = 0;
+      persistPage(0);
       categoryTrack.setActive(id, true);
       if (mediaType === "movie") {
         void loadMovies(id);
@@ -254,9 +269,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   const setPage = (nextPageVal: number) => {
     page = nextPageVal;
-    try {
-      sessionStorage.setItem(getStorageKey(), String(nextPageVal));
-    } catch {}
+    persistPage(nextPageVal);
     renderGrid();
   };
 
@@ -306,9 +319,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
     if (page >= totalPages && totalPages > 0) {
       page = Math.max(0, totalPages - 1);
-      try {
-        sessionStorage.setItem(getStorageKey(), String(page));
-      } catch {}
+      persistPage(page);
     }
 
     prevBtn.disabled = loading || page <= 0;

@@ -139,6 +139,7 @@ export function mount(container: HTMLElement): ViewCleanup {
       ? GENRE_PILL_WIDTH_MOBILE
       : GENRE_PILL_WIDTH_DESKTOP,
     trackClass: "pill-track--category",
+    autoWidth: true,
     leftAriaLabel: t("common.scrollCatsLeft"),
     rightAriaLabel: t("common.scrollCatsRight"),
     onSelect: (id) => {

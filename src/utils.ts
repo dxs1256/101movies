@@ -83,6 +83,20 @@ export function safeSessionGet(key: string): string | null {
   }
 }
 
+export function safeLocalGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function safeLocalSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
 function loadStoredMediaList(storageKey: string): MediaItem[] {
   if (typeof window === "undefined") return [];
   try {
@@ -795,6 +809,7 @@ export function createPillTrack(opts: {
   rightAriaLabel: string;
   tabularNums?: boolean;
   fixedVisibleCount?: number;
+  autoWidth?: boolean;
   onSelect: (id: string) => void;
   signal: AbortSignal;
 }): PillTrackController {
@@ -816,7 +831,11 @@ export function createPillTrack(opts: {
   leftBtn.innerHTML = icons.chevronLeft("pill-arrow-icon");
 
   const track = document.createElement("div");
-  track.className = `pill-track no-scrollbar ${opts.trackClass}`;
+  track.className = cn(
+    "pill-track no-scrollbar",
+    opts.trackClass,
+    opts.autoWidth && "pill-track--auto"
+  );
 
   const inner = document.createElement("div");
   inner.className = "pill-track-inner";
@@ -824,7 +843,9 @@ export function createPillTrack(opts: {
   const indicator = document.createElement("div");
   indicator.className = "pill-indicator";
   indicator.setAttribute("aria-hidden", "true");
-  indicator.style.width = `${pillWidth}px`;
+  if (!opts.autoWidth) {
+    indicator.style.width = `${pillWidth}px`;
+  }
   inner.appendChild(indicator);
 
   const buttons = new Map<string, HTMLButtonElement>();
@@ -832,7 +853,9 @@ export function createPillTrack(opts: {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = cn("pill-btn", opts.tabularNums && "tabular-nums");
-    btn.style.width = `${pillWidth}px`;
+    if (!opts.autoWidth) {
+      btn.style.width = `${pillWidth}px`;
+    }
     btn.tabIndex = 0;
     btn.innerHTML = `<span class="pill-btn-label">${escapeHtml(item.label)}</span>`;
     btn.addEventListener(
@@ -882,10 +905,35 @@ export function createPillTrack(opts: {
     return idx >= 0 ? idx : 0;
   };
 
-  const updateVisualState = () => {
+  const updateVisualState = (animate = true) => {
+    if (opts.autoWidth) {
+      opts.items.forEach((item) => {
+        const btn = buttons.get(item.id);
+        if (!btn) return;
+        const isSelected = item.id === activeId;
+        btn.classList.toggle("is-active", isSelected);
+        btn.setAttribute("aria-pressed", String(isSelected));
+        btn.style.width = "";
+      });
+      const activeItem = opts.items[getActiveIndex()];
+      const activeBtn = activeItem ? buttons.get(activeItem.id) : undefined;
+      if (activeBtn && activeBtn.offsetWidth > 0) {
+        applyIndicatorPosition(
+          indicator,
+          `translate3d(${activeBtn.offsetLeft}px, 0, 0)`,
+          animate,
+          activeBtn.offsetWidth
+        );
+      }
+      return;
+    }
     const idx = getActiveIndex();
-    indicator.style.width = `${pillWidth}px`;
-    indicator.style.transform = `translate3d(${idx * (pillWidth + pillGap)}px, 0, 0)`;
+    applyIndicatorPosition(
+      indicator,
+      `translate3d(${idx * (pillWidth + pillGap)}px, 0, 0)`,
+      animate,
+      pillWidth
+    );
     opts.items.forEach((item) => {
       const btn = buttons.get(item.id);
       if (!btn) return;
@@ -898,6 +946,19 @@ export function createPillTrack(opts: {
 
   const centerTrack = (smooth: boolean) => {
     if (opts.items.length === 0) return;
+    if (opts.autoWidth) {
+      const activeItem = opts.items[getActiveIndex()];
+      const activeBtn = activeItem ? buttons.get(activeItem.id) : undefined;
+      if (activeBtn) {
+        const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+        const target =
+          activeBtn.offsetLeft - (track.clientWidth - activeBtn.offsetWidth) / 2;
+        const clamped = Math.max(0, Math.min(maxScroll, target));
+        safeScrollTo(track, clamped, smooth);
+      }
+      updateScrollButtons();
+      return;
+    }
     const stride = pillWidth + pillGap;
     const activeIdx = getActiveIndex();
     let startIdx: number;
@@ -920,6 +981,15 @@ export function createPillTrack(opts: {
   };
 
   const scrollByDirection = (direction: -1 | 1) => {
+    if (opts.autoWidth) {
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      const stepPx = Math.max(120, Math.round(track.clientWidth * 0.7));
+      let targetLeft = track.scrollLeft + stepPx * direction;
+      if (targetLeft <= 24) targetLeft = 0;
+      else if (targetLeft >= maxScroll - 24) targetLeft = maxScroll;
+      safeScrollTo(track, targetLeft, true);
+      return;
+    }
     const stride = pillWidth + pillGap;
     const visiblePills = opts.fixedVisibleCount
       ? track.clientWidth >= 180
@@ -1008,6 +1078,13 @@ export function createPillTrack(opts: {
     signal: opts.signal,
   });
 
+  const syncTrackLayout = (smooth: boolean) => {
+    if (opts.autoWidth) {
+      updateVisualState(false);
+    }
+    centerTrack(smooth);
+  };
+
   let lastRootWidth = root.clientWidth;
   let lastTrackWidth = track.clientWidth;
   if (typeof ResizeObserver !== "undefined") {
@@ -1018,32 +1095,41 @@ export function createPillTrack(opts: {
       ) {
         lastRootWidth = root.clientWidth;
         lastTrackWidth = track.clientWidth;
-        centerTrack(false);
+        syncTrackLayout(false);
       }
     });
     ro.observe(root);
     ro.observe(track);
     opts.signal.addEventListener("abort", () => ro.disconnect(), { once: true });
   } else {
-    window.addEventListener("resize", () => centerTrack(false), {
+    window.addEventListener("resize", () => syncTrackLayout(false), {
       signal: opts.signal,
     });
   }
 
-  updateVisualState();
-  requestAnimationFrame(() => centerTrack(false));
+  updateVisualState(false);
+  requestAnimationFrame(() => syncTrackLayout(false));
+  if (opts.autoWidth && typeof document !== "undefined" && (document as any).fonts?.ready) {
+    (document as any).fonts.ready
+      .then(() => {
+        if (!opts.signal.aborted) {
+          syncTrackLayout(false);
+        }
+      })
+      .catch(() => {});
+  }
 
   return {
     root,
     setActive(id: string, smooth = true) {
       activeId = id;
-      updateVisualState();
+      updateVisualState(smooth);
       centerTrack(smooth);
     },
     setPillWidth(width: number, smooth = false) {
-      if (pillWidth === width) return;
+      if (!opts.autoWidth && pillWidth === width) return;
       pillWidth = width;
-      updateVisualState();
+      updateVisualState(false);
       centerTrack(smooth);
     },
     scrollByDirection,
