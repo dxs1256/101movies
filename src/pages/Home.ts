@@ -239,7 +239,11 @@ export function mount(container: HTMLElement): ViewCleanup {
   };
 
   const updateMediaToggle = (animate = true) => {
-    const tabW = gridState.isMobileView ? 72 : 88;
+    const tabW = gridState.isMobileView
+      ? 72
+      : gridState.isCompactDesktop
+      ? 76
+      : 88;
     const idx = mediaType === "tv" ? 1 : 0;
     applyIndicatorPosition(
       mediaIndicator,

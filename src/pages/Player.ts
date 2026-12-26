@@ -456,6 +456,7 @@ export function mount(
   let midPlaybackError = false;
   let retryingStream = false;
   let retrySeq = 0;
+  let resumeSeq = 0;
   let detailsUnavailable = false;
   let triedServerIndices = new Set<number>();
   let failoverStartServerIndex = 0;

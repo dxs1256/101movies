@@ -15,6 +15,7 @@ import {
   attachWheelPagination,
   cn,
   escapeHtml,
+  isCompactDesktopHeight,
   observeResponsiveGrid,
   resolveMediaItemType,
 } from "../utils";
@@ -232,7 +233,13 @@ export function mountSavedCollection(
 
   function updateFilterToggle(animate = true) {
     const winW = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const tabW = winW < 520 ? 58 : winW < 768 ? 72 : 84;
+    const winH = typeof window !== "undefined" ? window.innerHeight : 900;
+    const tabW =
+      winW < 520
+        ? 58
+        : winW < 768 || isCompactDesktopHeight(winW, winH)
+        ? 72
+        : 84;
     const activeIdx = Math.max(
       0,
       filterOptions.findIndex((opt) => opt.id === filterType)

@@ -232,19 +232,39 @@ export const GRID_ROWS_CLASS: Record<number, string> = {
  * viewport width and height so poster grids maintain near-2:3 framing and
  * uniform vertical margins on both widescreen and tall displays.
  */
+export function isCompactDesktopHeight(
+  width: number,
+  height: number
+): boolean {
+  return width >= 640 && height <= 780;
+}
+
 export function getGridLayout(
   width: number,
   height: number,
   twoRowMobileHeader = false
 ): GridLayoutConfig {
-  const px = width >= 768 ? 64 : width >= 640 ? 48 : 32;
-  const colGap = width >= 768 ? 28 : width >= 640 ? 20 : 12;
-  const rowGap = width >= 768 ? 20 : width >= 640 ? 16 : 10;
-  const fullTextH = width >= 640 ? 48 : 38;
-  const compactTextH = width >= 640 ? 28 : 22;
-  const topBarH = width >= 640 ? 66 : twoRowMobileHeader ? 96 : 50;
-  const botClear = width >= 768 ? 78 : width >= 640 ? 74 : 54;
-  const py = width >= 768 ? 20 : width >= 640 ? 16 : 12;
+  const compactDesk = isCompactDesktopHeight(width, height);
+  const px = compactDesk ? 48 : width >= 768 ? 64 : width >= 640 ? 48 : 32;
+  const colGap = compactDesk ? 20 : width >= 768 ? 28 : width >= 640 ? 20 : 12;
+  const rowGap = compactDesk ? 14 : width >= 768 ? 20 : width >= 640 ? 16 : 10;
+  const fullTextH = compactDesk ? 40 : width >= 640 ? 48 : 38;
+  const compactTextH = compactDesk ? 24 : width >= 640 ? 28 : 22;
+  const topBarH = compactDesk
+    ? 50
+    : width >= 640
+    ? 66
+    : twoRowMobileHeader
+    ? 96
+    : 50;
+  const botClear = compactDesk
+    ? 54
+    : width >= 768
+    ? 78
+    : width >= 640
+    ? 74
+    : 54;
+  const py = compactDesk ? 12 : width >= 768 ? 20 : width >= 640 ? 16 : 12;
 
   const availH = Math.max(160, height - topBarH - botClear - py * 2);
   const availW = Math.max(240, width - px);
@@ -260,6 +280,8 @@ export function getGridLayout(
   let candidates: [number, number][];
   if (width >= 1280) {
     candidates = [[8, 2], [7, 2], [6, 2], [5, 2], [7, 3], [6, 3], [5, 3], [4, 3]];
+  } else if (width >= 1024) {
+    candidates = [[7, 2], [6, 2], [5, 2], [4, 2], [6, 3], [5, 3], [4, 3]];
   } else if (width >= 768) {
     candidates = [[6, 2], [5, 2], [4, 2], [6, 3], [5, 3], [4, 3]];
   } else if (width >= 640) {
@@ -334,6 +356,7 @@ export interface ResponsiveGridState {
   maxGridHeight?: number;
   compactMeta: boolean;
   isMobileView: boolean;
+  isCompactDesktop: boolean;
 }
 
 let safeAreaProbeEl: HTMLDivElement | null = null;
@@ -511,6 +534,7 @@ export function getResponsiveGridState(twoRowMobileHeader = false): ResponsiveGr
     maxGridHeight: layout.maxGridHeight,
     compactMeta: layout.compactMeta,
     isMobileView: w < 640,
+    isCompactDesktop: isCompactDesktopHeight(w, rawH),
   };
 }
 
@@ -531,7 +555,8 @@ export function observeResponsiveGrid(
       next.rowsPerPage !== current.rowsPerPage ||
       next.maxGridHeight !== current.maxGridHeight ||
       next.compactMeta !== current.compactMeta ||
-      next.isMobileView !== current.isMobileView
+      next.isMobileView !== current.isMobileView ||
+      next.isCompactDesktop !== current.isCompactDesktop
     ) {
       current = next;
       onChange(next);

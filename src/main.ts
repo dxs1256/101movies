@@ -11,6 +11,7 @@ import { initRouter, remountCurrentRoute } from "./router";
 import { pullSyncState } from "./sync";
 import {
   applyIndicatorPosition,
+  isCompactDesktopHeight,
   kickIosStandaloneBlurFix,
   syncIosStandaloneViewport,
 } from "./utils";
@@ -504,11 +505,23 @@ function bootstrap() {
     const activeIndex = hasActiveTab ? rawIndex : 0;
 
     const isMobileNav = window.innerWidth < 640;
+    const isCompactDesk =
+      !isMobileNav &&
+      isCompactDesktopHeight(window.innerWidth, window.innerHeight);
     const navTabCount = NAV_ITEMS.length;
-    const navTabGap = isMobileNav ? 4 : 8;
+    const navTabGap = isMobileNav ? 4 : isCompactDesk ? 6 : 8;
+    const maxNavTabW = isCompactDesk ? 112 : 132;
     const navTabWidth = isMobileNav
       ? Math.max(54, Math.min(72, Math.floor((window.innerWidth - 42) / navTabCount)))
-      : Math.max(76, Math.min(132, Math.floor((window.innerWidth - 190) / navTabCount)));
+      : Math.max(
+          76,
+          Math.min(
+            maxNavTabW,
+            Math.floor(
+              (window.innerWidth - (isCompactDesk ? 166 : 190)) / navTabCount
+            )
+          )
+        );
 
     bottomNav.setAttribute("aria-label", t("nav.aria"));
     indicator.classList.toggle("is-hidden", !hasActiveTab);
@@ -530,11 +543,13 @@ function bootstrap() {
 
     const activeLang = getLang();
     const langIdx = activeLang === "zh" ? 1 : 0;
+    const langBtnW = isCompactDesk ? 36 : 42;
     langToggle.setAttribute("aria-label", t("lang.aria"));
     applyIndicatorPosition(
       langIndicator,
-      `translate3d(${langIdx * 46}px, 0, 0)`,
-      animate
+      `translate3d(${langIdx * (langBtnW + 4)}px, 0, 0)`,
+      animate,
+      langBtnW
     );
     LANG_OPTIONS.forEach((opt) => {
       const btn = langBtns.get(opt.id);
