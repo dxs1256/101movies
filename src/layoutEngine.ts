@@ -62,9 +62,9 @@ export const GRID_ROWS_CLASS: Record<number, string> = {
 // Show the year subtitle only once natural poster ratio reaches 1.42;
 // capping compact-meta posters at 1.42 keeps poster height strictly non-decreasing across the transition.
 const COMPACT_META_RATIO = 1.42;
-const CAP_TARGET_RATIO = 1.45;
+const CAP_TARGET_RATIO = 1.48;
 const MIN_RATIO = 1.15;
-const IDEAL_RATIO = 1.5;
+const IDEAL_RATIO = 1.6;
 const MAX_RATIO = 1.75;
 const MAX_COLS = 10;
 const MAX_ROWS = 4;
@@ -149,25 +149,6 @@ export function getGridLayout(
   const availH = Math.max(140, height - m.topBarH - m.botClear - m.py * 2);
   const fullAvailW = Math.max(240, width - m.px);
 
-  // Automatic horizontal cap when the stage is wider than max columns need for healthy ~1.45 framing.
-  let availW = fullAvailW;
-  let maxPageWidth: number | undefined;
-  const twoRowPosterH = (availH - m.rowGap - 2 * m.fullTextH) / 2;
-  const oneRowPosterH = availH - m.fullTextH;
-  const capRows = twoRowPosterH >= 150 ? 2 : 1;
-  const capCols = Math.min(MAX_COLS, Math.floor(MAX_ITEMS / capRows));
-  const capPosterH = Math.max(
-    110,
-    capRows === 2 ? twoRowPosterH : oneRowPosterH
-  );
-  const maxGridW = Math.round(
-    capCols * (capPosterH / CAP_TARGET_RATIO) + (capCols - 1) * m.colGap
-  );
-  if (fullAvailW > maxGridW + 12) {
-    availW = maxGridW;
-    maxPageWidth = maxGridW + m.px;
-  }
-
   const baseMinCardW = m.isMobile ? 136 : m.isCompactDesktop ? 136 : 150;
 
   let best: {
@@ -177,6 +158,7 @@ export function getGridLayout(
     score: number;
     cardW: number;
     ratio: number;
+    maxPageWidth?: number;
   } | null = null;
 
   for (let rows = 1; rows <= MAX_ROWS; rows++) {
@@ -186,36 +168,80 @@ export function getGridLayout(
 
     const effectiveMinCardW =
       rows === 1 && rawPosterH < 240
-        ? Math.min(baseMinCardW, Math.max(108, rawPosterH / 1.45))
+        ? Math.min(baseMinCardW, Math.max(108, rawPosterH / 1.5))
         : baseMinCardW;
 
     const maxColsForRows = Math.min(MAX_COLS, Math.floor(MAX_ITEMS / rows));
     for (let cols = 2; cols <= maxColsForRows; cols++) {
-      const cardW = (availW - (cols - 1) * m.colGap) / cols;
-      if (cardW < effectiveMinCardW) continue;
+      let cardW = (fullAvailW - (cols - 1) * m.colGap) / cols;
+      let maxPageWidth: number | undefined;
+      let usedGridW = fullAvailW;
 
+      // Only cap horizontally when columns are ALREADY maxed out for this row count,
+      // uncapped cards would be fatter than CAP_TARGET_RATIO, AND row height supports
+      // healthy full-ratio (>= COMPACT_META_RATIO) posters at minCardW.
+      if (
+        cols === maxColsForRows &&
+        rawPosterH / cardW < CAP_TARGET_RATIO &&
+        rawPosterH / effectiveMinCardW >= COMPACT_META_RATIO
+      ) {
+        const cappedCardW = Math.max(
+          effectiveMinCardW,
+          rawPosterH / CAP_TARGET_RATIO
+        );
+        const cappedGridW = Math.round(
+          cols * cappedCardW + (cols - 1) * m.colGap
+        );
+        if (fullAvailW > cappedGridW + 12) {
+          cardW = cappedCardW;
+          usedGridW = cappedGridW;
+          maxPageWidth = cappedGridW + m.px;
+        }
+      }
+
+      if (cardW < effectiveMinCardW) continue;
       const rawRatio = rawPosterH / cardW;
       if (rawRatio < MIN_RATIO) continue;
 
       const posterH = Math.min(cardW * MAX_RATIO, rawPosterH);
       const gridH = rows * (posterH + m.fullTextH) + (rows - 1) * m.rowGap;
-      const fill = gridH / availH;
+      const vFill = gridH / availH;
+      const hFill = usedGridW / fullAvailW;
       const ratio = posterH / cardW;
-      const distortion = Math.abs(ratio - IDEAL_RATIO);
+
+      // Asymmetric sleek poster preference matching main's 8x2 PC look
+      const distortion =
+        ratio < IDEAL_RATIO
+          ? (IDEAL_RATIO - ratio) * 1.15
+          : (ratio - IDEAL_RATIO) * 0.72;
       const compactPenalty =
-        ratio < COMPACT_META_RATIO ? (COMPACT_META_RATIO - ratio) * 1.4 : 0;
+        ratio < COMPACT_META_RATIO ? (COMPACT_META_RATIO - ratio) * 1.8 : 0;
       const rowPenalty =
-        rows === 1 ? 0.9 : rows === 2 ? 0 : rows === 3 ? 0.14 : 0.22;
-      const densityBonus = Math.log(cols * rows) / Math.LN2 * 0.42;
+        rows === 1 ? 0.8 : rows === 2 ? 0 : rows === 3 ? 0.16 : 0.24;
+      const densityBonus = (Math.log(cols * rows) / Math.LN2) * 0.5;
+      const capPenalty = maxPageWidth ? (1 - hFill) * 1.15 : 0;
+      const clipPenalty =
+        rawRatio > MAX_RATIO ? Math.min(0.25, (rawRatio - MAX_RATIO) * 0.8) : 0;
+
       const score =
-        fill * 2.4 -
-        distortion * 0.85 -
+        vFill * 2.4 -
+        distortion -
         compactPenalty -
         rowPenalty +
-        densityBonus;
+        densityBonus -
+        capPenalty -
+        clipPenalty;
 
       if (!best || score > best.score) {
-        best = { cols, rows, gridH: Math.round(gridH), score, cardW, ratio };
+        best = {
+          cols,
+          rows,
+          gridH: Math.round(gridH),
+          score,
+          cardW,
+          ratio,
+          maxPageWidth,
+        };
       }
     }
   }
@@ -227,13 +253,13 @@ export function getGridLayout(
       (availH - (rows - 1) * m.rowGap - rows * m.fullTextH) / rows
     );
     const idealCols = Math.round(
-      (availW + m.colGap) / (Math.max(110, rawPosterH / IDEAL_RATIO) + m.colGap)
+      (fullAvailW + m.colGap) / (Math.max(110, rawPosterH / IDEAL_RATIO) + m.colGap)
     );
     const cols = Math.max(
       2,
       Math.min(MAX_COLS, Math.floor(MAX_ITEMS / rows), idealCols)
     );
-    const cardW = (availW - (cols - 1) * m.colGap) / cols;
+    const cardW = (fullAvailW - (cols - 1) * m.colGap) / cols;
     const ratio = rawPosterH / cardW;
     const compactMeta = ratio < COMPACT_META_RATIO;
     let maxGridHeight: number | undefined;
@@ -248,7 +274,7 @@ export function getGridLayout(
         maxGridHeight = compGridH;
       }
     }
-    return { cols, rows, maxGridHeight, maxPageWidth, compactMeta };
+    return { cols, rows, maxGridHeight, compactMeta };
   }
 
   const compactMeta = best.ratio < COMPACT_META_RATIO;
@@ -267,7 +293,7 @@ export function getGridLayout(
     cols: best.cols,
     rows: best.rows,
     maxGridHeight: finalGridH < availH - 2 ? finalGridH : undefined,
-    maxPageWidth,
+    maxPageWidth: best.maxPageWidth,
     compactMeta,
   };
 }
