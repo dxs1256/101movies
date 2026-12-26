@@ -6763,18 +6763,9 @@ html.ios-standalone .modal-backdrop {
     }
   }
 
-  @media (min-width: 1720px) {
-    .top-bar:not(.top-bar--rankings) > .top-bar-center {
-      margin-left: 0;
-      margin-right: 0;
-    }
-  }
-
-  @media (min-width: 1900px) {
-    .top-bar--rankings > .top-bar-center {
-      margin-left: 0;
-      margin-right: 0;
-    }
+  .top-bar.is-center-absolute > .top-bar-center {
+    margin-left: 0;
+    margin-right: 0;
   }
 }
 

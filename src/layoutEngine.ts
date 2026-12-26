@@ -177,18 +177,12 @@ export function getGridLayout(
       let maxPageWidth: number | undefined;
       let usedGridW = fullAvailW;
 
-      // Only cap horizontally when columns are ALREADY maxed out for this row count,
-      // uncapped cards would be fatter than CAP_TARGET_RATIO, AND row height supports
-      // healthy full-ratio (>= COMPACT_META_RATIO) posters at minCardW.
-      if (
-        cols === maxColsForRows &&
-        rawPosterH / cardW < CAP_TARGET_RATIO &&
-        rawPosterH / effectiveMinCardW >= COMPACT_META_RATIO
-      ) {
-        const cappedCardW = Math.max(
-          effectiveMinCardW,
-          rawPosterH / CAP_TARGET_RATIO
-        );
+      // Horizontal OLED cap ONLY when columns hit MAX_COLS (10) and uncapped cards
+      // would be wider than CAP_TARGET_RATIO (never caps normal 3-row/4-row screens
+      // or falls back to squashed uncapped 10-col cards).
+      if (cols === MAX_COLS && rawPosterH / cardW < CAP_TARGET_RATIO) {
+        const cappedCardW = rawPosterH / CAP_TARGET_RATIO;
+        if (cappedCardW < effectiveMinCardW) continue;
         const cappedGridW = Math.round(
           cols * cappedCardW + (cols - 1) * m.colGap
         );
@@ -216,10 +210,21 @@ export function getGridLayout(
           : (ratio - IDEAL_RATIO) * 0.72;
       const compactPenalty =
         ratio < COMPACT_META_RATIO ? (COMPACT_META_RATIO - ratio) * 1.8 : 0;
+      // 1-row layouts stay crisp while posters are normal desktop size (<= ~540px tall),
+      // then smoothly yield to 2 rows once 1-row posters would bloat past native w500 scale.
+      const oversizeOneRow =
+        rows === 1 && posterH > 540 ? ((posterH - 540) / 100) * 1.6 : 0;
       const rowPenalty =
-        rows === 1 ? 0.8 : rows === 2 ? 0 : rows === 3 ? 0.16 : 0.24;
+        rows === 1
+          ? 0.35 + oversizeOneRow
+          : rows === 2
+          ? 0
+          : rows === 3
+          ? 0.16
+          : 0.24;
       const densityBonus = (Math.log(cols * rows) / Math.LN2) * 0.5;
-      const capPenalty = maxPageWidth ? (1 - hFill) * 1.15 : 0;
+      // Strongly prefer full-width layouts over horizontal sidebars when a normal-sized 1-row fits.
+      const capPenalty = maxPageWidth ? (1 - hFill) * 4.5 : 0;
       const clipPenalty =
         rawRatio > MAX_RATIO ? Math.min(0.25, (rawRatio - MAX_RATIO) * 0.8) : 0;
 
