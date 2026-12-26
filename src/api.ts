@@ -1108,19 +1108,27 @@ export const api = {
       [rankingsCache, null],
       [searchCache, null],
     ];
-    for (const [pool, fixedType] of pools) {
-      for (const [poolKey, list] of pool.entries()) {
-        for (const item of list) {
+    let found: MediaItem | undefined;
+    for (let p = 0; p < pools.length && !found; p++) {
+      const pool = pools[p][0];
+      const fixedType = pools[p][1];
+      pool.forEach((list, poolKey) => {
+        if (found) return;
+        for (let i = 0; i < list.length; i++) {
+          const item = list[i];
           if (String(item.id) !== id) continue;
           const inferredType =
             item.media_type ||
             fixedType ||
             (poolKey.startsWith("tv_") ? "tv" : item.title ? "movie" : "tv");
-          if (inferredType === type) return item;
+          if (inferredType === type) {
+            found = item;
+            return;
+          }
         }
-      }
+      });
     }
-    return undefined;
+    return found;
   },
   getCachedVodStreams(
     type: "movie" | "tv",

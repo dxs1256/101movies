@@ -23,7 +23,6 @@
             }
           }
         } catch (e) {}
-        if (typeof window.fetch !== "function") return;
         window.__onBundleError = function () {
           try {
             var k = "__app_asset_reload_ts";
@@ -36,6 +35,7 @@
             );
           } catch (e) {}
         };
+        if (typeof window.fetch !== "function") return;
         var host = window.location.hostname;
         if (host === "localhost" || host === "127.0.0.1") return;
         try {
