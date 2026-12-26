@@ -239,6 +239,45 @@ export function isCompactDesktopHeight(
   return width >= 640 && height <= 780;
 }
 
+export function computeCategoryPillWidth(
+  count: number,
+  isMobile: boolean,
+  isCompactDesktop: boolean,
+  isRankings: boolean
+): number {
+  if (isMobile) return 72;
+  const winW = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const px = isCompactDesktop ? 48 : winW >= 768 ? 64 : 48;
+  const leftW = isCompactDesktop ? 164 : 190;
+  const rightW = isRankings
+    ? winW >= 960
+      ? isCompactDesktop
+        ? 276
+        : 290
+      : isCompactDesktop
+      ? 140
+      : 154
+    : isCompactDesktop
+    ? 84
+    : 100;
+  const centeredThreshold = isRankings ? 1900 : 1720;
+  const availW =
+    winW >= centeredThreshold
+      ? winW - 2 * (Math.max(leftW, rightW) + px / 2) - 24
+      : winW - px - leftW - rightW - 24;
+  const rawPerPill = Math.floor(
+    (availW - 10 - Math.max(0, count - 1) * 4) / Math.max(1, count)
+  );
+  if (isCompactDesktop) {
+    const minW = 70;
+    const maxW = 76;
+    return rawPerPill >= minW ? Math.min(maxW, rawPerPill) : minW;
+  }
+  const minW = 78;
+  const maxW = 84;
+  return rawPerPill >= minW ? Math.min(maxW, rawPerPill) : minW;
+}
+
 export function getGridLayout(
   width: number,
   height: number,
