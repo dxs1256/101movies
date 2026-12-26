@@ -1066,7 +1066,7 @@ export function mount(
     return bestIdx;
   }
 
-  function loadMissingSeason(targetSeasonNum: number) {
+  function loadMissingSeason(targetSeasonNum: number, onDone?: () => void) {
     if (signal.aborted || loadingSeasonNum === targetSeasonNum) return;
 
     const alreadyLoadedSrvIdx = findBestServerForSeason(targetSeasonNum);
@@ -1221,12 +1221,14 @@ export function mount(
           missingSeasonEmpty.add(targetSeasonNum);
         }
         renderActionsRight();
+        onDone?.();
       })
       .catch(() => {
         if (signal.aborted || reqSeq !== loadSeasonSeq) return;
         loadingSeasonNum = null;
         missingSeasonEmpty.add(targetSeasonNum);
         renderActionsRight();
+        onDone?.();
       });
   }
 

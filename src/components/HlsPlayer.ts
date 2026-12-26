@@ -410,6 +410,7 @@ export interface HlsPlayerOptions {
 export interface HlsPlayerController {
   destroy: () => void;
   getVideoElement: () => HTMLVideoElement;
+  getEffectivePlaybackTime: () => number;
   toggleUpscale: () => void;
   setUpscaleAnimation: (isAnimation: boolean) => void;
   setDanmakuEnabled: (enabled: boolean) => void;
@@ -426,7 +427,7 @@ export function createHlsPlayer(
 
   const video = document.createElement("video");
   video.controls = false;
-  video.autoplay = !options.initialPaused;
+  video.autoplay = true;
   video.playsInline = true;
   video.setAttribute("playsinline", "");
   video.setAttribute("webkit-playsinline", "");
@@ -1510,6 +1511,15 @@ export function createHlsPlayer(
 
   return {
     getVideoElement: () => video,
+    getEffectivePlaybackTime() {
+      if (
+        pendingSeek > 0 &&
+        (!initialSeekApplied || Math.abs((video.currentTime || 0) - pendingSeek) > 5)
+      ) {
+        return pendingSeek;
+      }
+      return video.currentTime || 0;
+    },
     toggleUpscale,
     setUpscaleAnimation(isAnimation: boolean) {
       if (destroyed) return;

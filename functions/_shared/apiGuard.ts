@@ -148,13 +148,14 @@ export function evaluateSameOriginGuard(
 
 export function buildForbiddenResponse(
   url: URL,
-  proxyReason?: string
+  proxyReason?: string,
+  corsOrigin?: string
 ): Response {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "Access-Control-Allow-Origin": url.origin,
+    "Access-Control-Allow-Origin": corsOrigin || url.origin,
     Vary: "Origin",
   });
   if (proxyReason) {

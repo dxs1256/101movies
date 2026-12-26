@@ -488,9 +488,6 @@ export function createVideoUpscaler(
           nextWebglCtx?.getExtension("WEBGL_lose_context")?.loseContext();
         } catch {}
         try {
-          nextHdrPost?.destroy();
-        } catch {}
-        try {
           nextGpu?.destroy?.();
         } catch {}
         return;
