@@ -11,7 +11,7 @@ import { initRouter, remountCurrentRoute } from "./router";
 import { pullSyncState } from "./sync";
 import {
   applyIndicatorPosition,
-  isCompactDesktopHeight,
+  getBrowseMetrics,
   kickIosStandaloneBlurFix,
   syncIosStandaloneViewport,
 } from "./utils";
@@ -504,15 +504,16 @@ function bootstrap() {
     const hasActiveTab = rawIndex !== -1;
     const activeIndex = hasActiveTab ? rawIndex : 0;
 
-    const isMobileNav = window.innerWidth < 640;
-    const isCompactDesk =
-      !isMobileNav &&
-      isCompactDesktopHeight(window.innerWidth, window.innerHeight);
+    const metrics = getBrowseMetrics(window.innerWidth, window.innerHeight);
+    const isMobileNav = metrics.isMobile;
+    const isCompactDesk = metrics.isCompactDesktop;
     const navTabCount = NAV_ITEMS.length;
-    const navTabGap = isMobileNav ? 4 : isCompactDesk ? 6 : 8;
-    const maxNavTabW = isCompactDesk ? 112 : 132;
+    const navTabGap = metrics.navTabGap;
+    const maxNavTabW = metrics.maxNavTabW;
     const navTabWidth = isMobileNav
-      ? Math.max(54, Math.min(72, Math.floor((window.innerWidth - 42) / navTabCount)))
+      ? Math.max(54, Math.min(maxNavTabW, Math.floor((window.innerWidth - 42) / navTabCount)))
+          )
+        )
       : Math.max(
           76,
           Math.min(
@@ -543,7 +544,7 @@ function bootstrap() {
 
     const activeLang = getLang();
     const langIdx = activeLang === "zh" ? 1 : 0;
-    const langBtnW = isCompactDesk ? 36 : 42;
+    const langBtnW = metrics.langBtnW;
     langToggle.setAttribute("aria-label", t("lang.aria"));
     applyIndicatorPosition(
       langIndicator,

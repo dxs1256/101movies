@@ -607,33 +607,11 @@ svg {
   }
 }
 
-@media (min-width: 1720px) {
-  .top-bar:not(.top-bar--rankings) .top-bar-center {
-    flex: none;
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-}
-
-@media (min-width: 1900px) {
-  .top-bar--rankings .top-bar-center {
-    flex: none;
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-}
-
-.browse-page.is-narrow-cap .top-bar .top-bar-center {
-  flex: 1 1 0%;
-  position: static;
-  left: auto;
-  transform: none;
-}
-
-.browse-page.is-narrow-cap .top-bar .top-bar-center .pill-arrow-btn {
-  display: flex;
+.top-bar.is-center-absolute .top-bar-center {
+  flex: none;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 /* Scrollable Pill Track Switcher */
@@ -755,40 +733,22 @@ svg {
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
-    max-width: 1240px;
+    max-width: 100%;
   }
 }
 
-@media (min-width: 1720px) {
-  .top-bar:not(.top-bar--rankings) .top-bar-center > .pill-switcher {
-    width: auto;
-  }
-
-  .top-bar:not(.top-bar--rankings) .pill-track--category {
-    flex: 0 1 auto;
-    width: auto;
-    max-width: 1240px;
-  }
-
-  .top-bar:not(.top-bar--rankings) .top-bar-center .pill-arrow-btn {
-    display: none;
-  }
+.top-bar.is-center-absolute .top-bar-center > .pill-switcher {
+  width: auto;
 }
 
-@media (min-width: 1900px) {
-  .top-bar--rankings .top-bar-center > .pill-switcher {
-    width: auto;
-  }
+.top-bar.is-center-absolute .pill-track--category {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: none;
+}
 
-  .top-bar--rankings .pill-track--category {
-    flex: 0 1 auto;
-    width: auto;
-    max-width: 1240px;
-  }
-
-  .top-bar--rankings .top-bar-center .pill-arrow-btn {
-    display: none;
-  }
+.top-bar.is-center-absolute .top-bar-center .pill-arrow-btn {
+  display: none;
 }
 
 /* NOTE: Keep year track widths balanced so mobile 2026 stays centered and PC Rankings/Trending category bars match lengths. */
@@ -915,25 +875,6 @@ svg {
   .pill-btn {
     height: 36px;
     font-size: 14px;
-  }
-}
-
-/* Responsive Rankings category track widths on tablet viewports before desktop alignment */
-@media (min-width: 640px) and (max-width: 719px) {
-  .top-bar--rankings .pill-track--category {
-    width: 134px;
-  }
-}
-
-@media (min-width: 720px) and (max-width: 839px) {
-  .top-bar--rankings .pill-track--category {
-    width: 196px;
-  }
-}
-
-@media (min-width: 840px) and (max-width: 1023px) {
-  .top-bar--rankings .pill-track--category {
-    width: 260px;
   }
 }
 
@@ -1361,6 +1302,7 @@ svg {
 }
 
 /* Smart TV Flexbox fallback for browsers lacking native CSS Grid */
+@supports not (display: grid) {
 .media-grid {
   display: flex;
   flex-wrap: wrap;
@@ -1664,80 +1606,23 @@ svg {
 .media-grid.grid-cols-10.grid-rows-4 > *:nth-child(n+31) {
   margin-bottom: 0;
 }
+}
 
 @supports (display: grid) {
   .media-grid {
     display: grid;
-    justify-content: normal;
-    align-content: normal;
-    column-gap: 12px;
-    row-gap: 10px;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: repeat(var(--grid-cols, 6), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--grid-rows, 2), minmax(0, 1fr));
+    column-gap: var(--grid-col-gap, 28px);
+    row-gap: var(--grid-row-gap, 20px);
   }
 
-  @media (min-width: 640px) {
-    .media-grid {
-      column-gap: 20px;
-      row-gap: 16px;
-    }
-  }
-
-  @media (min-width: 768px) {
-    .media-grid {
-      column-gap: 28px;
-      row-gap: 20px;
-    }
-  }
-
-  .media-grid.grid-cols-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-3 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-4 {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-5 {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-6 {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-7 {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-8 {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-9 {
-    grid-template-columns: repeat(9, minmax(0, 1fr));
-  }
-  .media-grid.grid-cols-10 {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
-  }
-
-  .media-grid.grid-rows-1 {
-    grid-template-rows: repeat(1, minmax(0, 1fr));
-  }
-  .media-grid.grid-rows-2 {
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-  }
-  .media-grid.grid-rows-3 {
-    grid-template-rows: repeat(3, minmax(0, 1fr));
-  }
-  .media-grid.grid-rows-4 {
-    grid-template-rows: repeat(4, minmax(0, 1fr));
-  }
-
-  .media-grid.grid-cols-2 > *,
-  .media-grid.grid-cols-3 > *,
-  .media-grid.grid-cols-4 > *,
-  .media-grid.grid-cols-5 > *,
-  .media-grid.grid-cols-6 > *,
-  .media-grid.grid-cols-7 > *,
-  .media-grid.grid-cols-8 > *,
-  .media-grid.grid-cols-9 > *,
-  .media-grid.grid-cols-10 > * {
+  .media-grid > * {
+    box-sizing: border-box;
+    min-width: 0;
     width: 100%;
     max-width: 100%;
     height: 100%;
@@ -7746,14 +7631,5 @@ html.no-focus-visible .pctrl-btn:not(:disabled):focus > svg {
   .media-card-year {
     font-size: 12px;
     line-height: 1.25;
-  }
-}
-
-@supports (display: grid) {
-  @media (min-width: 640px) and (max-height: 780px) {
-    .media-grid {
-      column-gap: 20px;
-      row-gap: 14px;
-    }
   }
 }

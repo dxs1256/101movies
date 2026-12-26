@@ -1,6 +1,37 @@
 import type { MediaItem } from "./types";
 import { icons } from "./icons";
 import { pushSyncState } from "./sync";
+import {
+  getBrowseMetrics,
+  getGridLayout,
+  type BrowseDensity,
+  type BrowseLayoutMetrics,
+  type GridLayoutConfig,
+  type ResponsiveGridState,
+  GRID_COLS_CLASS,
+  GRID_ROWS_CLASS,
+  isCompactDesktopHeight,
+  applyBrowsePageWidth,
+  applyBrowseGridLayout,
+  attachTopBarLayout,
+} from "./layoutEngine";
+
+export {
+  getBrowseMetrics,
+  getGridLayout,
+  GRID_COLS_CLASS,
+  GRID_ROWS_CLASS,
+  isCompactDesktopHeight,
+  applyBrowsePageWidth,
+  applyBrowseGridLayout,
+  attachTopBarLayout,
+};
+export type {
+  BrowseDensity,
+  BrowseLayoutMetrics,
+  GridLayoutConfig,
+  ResponsiveGridState,
+};
 
 const WATCH_HISTORY_KEY = "watch_history";
 const WATCH_LATER_KEY = "watch_later";
@@ -204,270 +235,6 @@ export function resolveMediaItemType(item: MediaItem): "movie" | "tv" {
     : "movie";
 }
 
-export interface GridLayoutConfig {
-  cols: number;
-  rows: number;
-  maxGridHeight?: number;
-  maxPageWidth?: number;
-  compactMeta: boolean;
-}
-
-export const GRID_COLS_CLASS: Record<number, string> = {
-  2: "grid-cols-2",
-  3: "grid-cols-3",
-  4: "grid-cols-4",
-  5: "grid-cols-5",
-  6: "grid-cols-6",
-  7: "grid-cols-7",
-  8: "grid-cols-8",
-  9: "grid-cols-9",
-  10: "grid-cols-10",
-};
-
-export const GRID_ROWS_CLASS: Record<number, string> = {
-  1: "grid-rows-1",
-  2: "grid-rows-2",
-  3: "grid-rows-3",
-  4: "grid-rows-4",
-};
-
-/**
- * Selects column/row counts and optional vertical max-height cap based on both
- * viewport width and height so poster grids maintain near-2:3 framing and
- * uniform vertical margins on both widescreen and tall displays.
- */
-export function isCompactDesktopHeight(
-  width: number,
-  height: number
-): boolean {
-  return width >= 640 && height <= 780;
-}
-
-export function computeCategoryPillLayout(
-  count: number,
-  isMobile: boolean,
-  isCompactDesktop: boolean,
-  isRankings: boolean,
-  containerWidth?: number
-): { pillWidth: number; autoWidth: boolean } {
-  if (isMobile) return { pillWidth: 72, autoWidth: true };
-  const winW =
-    containerWidth ?? (typeof window !== "undefined" ? window.innerWidth : 1280);
-  const px = isCompactDesktop ? 48 : winW >= 768 ? 64 : 48;
-  const leftW = isCompactDesktop ? 164 : 190;
-  const rightW = isRankings
-    ? winW >= 960
-      ? isCompactDesktop
-        ? 276
-        : 290
-      : isCompactDesktop
-      ? 140
-      : 154
-    : isCompactDesktop
-    ? 84
-    : 100;
-  const centeredThreshold = isRankings ? 1900 : 1720;
-  const availW =
-    winW >= centeredThreshold
-      ? winW - 2 * (Math.max(leftW, rightW) + px / 2) - 24
-      : winW - px - leftW - rightW - 24;
-  const rawPerPill = Math.floor(
-    (availW - 10 - Math.max(0, count - 1) * 4) / Math.max(1, count)
-  );
-  if (isCompactDesktop) {
-    if (rawPerPill >= 70) {
-      return { pillWidth: Math.min(76, rawPerPill), autoWidth: false };
-    }
-    return { pillWidth: 70, autoWidth: true };
-  }
-  if (rawPerPill >= 78) {
-    return { pillWidth: Math.min(84, rawPerPill), autoWidth: false };
-  }
-  return { pillWidth: 78, autoWidth: true };
-}
-
-// Show the year subtitle only once natural poster ratio reaches 1.42;
-// capping compact-meta posters at 1.42 keeps poster height strictly non-decreasing across the transition.
-const COMPACT_META_RATIO = 1.42;
-const ULTRAWIDE_TARGET_RATIO = 1.45;
-
-export function getGridLayout(
-  width: number,
-  height: number,
-  twoRowMobileHeader = false
-): GridLayoutConfig {
-  const compactDesk = isCompactDesktopHeight(width, height);
-  const px = compactDesk ? 48 : width >= 768 ? 64 : width >= 640 ? 48 : 32;
-  const colGap = compactDesk ? 20 : width >= 768 ? 28 : width >= 640 ? 20 : 12;
-  const rowGap = compactDesk ? 14 : width >= 768 ? 20 : width >= 640 ? 16 : 10;
-  const fullTextH = compactDesk ? 40 : width >= 640 ? 48 : 38;
-  const compactTextH = compactDesk ? 24 : width >= 640 ? 28 : 22;
-  const topBarH = compactDesk
-    ? 50
-    : width >= 640
-    ? 66
-    : twoRowMobileHeader
-    ? 96
-    : 50;
-  const botClear = compactDesk
-    ? 54
-    : width >= 768
-    ? 78
-    : width >= 640
-    ? 74
-    : 54;
-  const py = compactDesk ? 12 : width >= 768 ? 20 : width >= 640 ? 16 : 12;
-
-  const availH = Math.max(160, height - topBarH - botClear - py * 2);
-  let availW = Math.max(240, width - px);
-  let maxPageWidth: number | undefined;
-
-  if (height < 500) {
-    const cols = width >= 768 ? 6 : width >= 640 ? 3 : 2;
-    const cardW = (availW - (cols - 1) * colGap) / cols;
-    const rawPosterH = availH - fullTextH;
-    const compactMeta = rawPosterH / cardW < COMPACT_META_RATIO;
-    return { cols, rows: 1, compactMeta };
-  }
-
-  // Ultrawide OLED support: use 9-10 columns on 21:9, and horizontally cap/center
-  // extreme wide displays (e.g. 32:9 Odyssey G9) so posters keep healthy 2:3 framing.
-  const isUltrawide =
-    (width >= 2000 && width / height >= 2.15) ||
-    (width >= 1400 && width / height >= 2.4);
-  if (isUltrawide) {
-    const twoRowPosterH = Math.max(120, (availH - rowGap - 2 * fullTextH) / 2);
-    const max10ColGridW = Math.round(
-      10 * (twoRowPosterH / ULTRAWIDE_TARGET_RATIO) + 9 * colGap
-    );
-    if (availW > max10ColGridW + 12) {
-      availW = max10ColGridW;
-      maxPageWidth = max10ColGridW + px;
-    }
-  }
-
-  let candidates: [number, number][];
-  if (isUltrawide) {
-    candidates = [[10, 2], [9, 2], [8, 2], [7, 2], [6, 2]];
-  } else if (width >= 1280) {
-    candidates = [[8, 2], [7, 2], [6, 2], [5, 2], [7, 3], [6, 3], [5, 3], [4, 3]];
-  } else if (width >= 1024) {
-    candidates = [[7, 2], [6, 2], [5, 2], [4, 2], [6, 3], [5, 3], [4, 3]];
-  } else if (width >= 768) {
-    candidates = [[6, 2], [5, 2], [4, 2], [6, 3], [5, 3], [4, 3]];
-  } else if (width >= 640) {
-    candidates = [[3, 2], [3, 3]];
-  } else {
-    candidates = [[2, 2], [2, 3]];
-  }
-
-  // Allow 4-row layouts on tall portrait screens (rotated PC monitors, tall tablets)
-  if (height > width) {
-    if (width >= 1024) {
-      candidates.push([5, 4], [4, 4]);
-    } else if (width >= 768) {
-      candidates.push([4, 4], [3, 4]);
-    } else if (width >= 640) {
-      candidates.push([3, 4]);
-    } else {
-      candidates.push([2, 4]);
-    }
-  }
-
-  let best: {
-    cols: number;
-    rows: number;
-    gridH: number;
-    score: number;
-    cardW: number;
-    ratio: number;
-  } | null = null;
-
-  for (let i = 0; i < candidates.length; i++) {
-    const [cols, rows] = candidates[i];
-    const cardW = (availW - (cols - 1) * colGap) / cols;
-    const rawPosterH = (availH - (rows - 1) * rowGap - rows * fullTextH) / rows;
-    if (rawPosterH < cardW * 1.15) continue;
-
-    const maxPosterH = cardW * 1.75;
-    const posterH = Math.min(maxPosterH, rawPosterH);
-    const gridH = rows * (posterH + fullTextH) + (rows - 1) * rowGap;
-    const fill = gridH / availH;
-    const ratio = posterH / cardW;
-    const distortion = Math.abs(ratio - 1.5);
-    const gapEach = py + (availH - gridH) / 2;
-    const orderBonus =
-      (candidates.length - i) * 0.08 + (i === 0 && gapEach <= 34 ? 0.55 : 0);
-    const score = fill * 2.2 - distortion * 0.4 + orderBonus;
-
-    if (!best || score > best.score) {
-      best = { cols, rows, gridH: Math.round(gridH), score, cardW, ratio };
-    }
-  }
-
-  if (!best) {
-    const [cols, rows] = candidates[0];
-    const cardW = (availW - (cols - 1) * colGap) / cols;
-    const rawPosterH = (availH - (rows - 1) * rowGap - rows * fullTextH) / rows;
-    const compactMeta = rawPosterH / cardW < COMPACT_META_RATIO;
-    let maxGridHeight: number | undefined;
-    if (compactMeta) {
-      const rawCompH =
-        (availH - (rows - 1) * rowGap - rows * compactTextH) / rows;
-      const actualH = Math.min(cardW * COMPACT_META_RATIO, rawCompH);
-      const compGridH = Math.round(
-        rows * (actualH + compactTextH) + (rows - 1) * rowGap
-      );
-      if (compGridH < availH - 2) {
-        maxGridHeight = compGridH;
-      }
-    }
-    return { cols, rows, maxGridHeight, maxPageWidth, compactMeta };
-  }
-
-  // Adaptive compact meta: hide the year subtitle when natural poster ratio < COMPACT_META_RATIO
-  // and cap compact posters at COMPACT_META_RATIO so taller screens never render shorter posters.
-  const compactMeta = best.ratio < COMPACT_META_RATIO;
-  let finalGridH = best.gridH;
-  if (compactMeta) {
-    const rawPosterH =
-      (availH - (best.rows - 1) * rowGap - best.rows * compactTextH) / best.rows;
-    const posterH = Math.min(best.cardW * COMPACT_META_RATIO, rawPosterH);
-    finalGridH = Math.round(
-      best.rows * (posterH + compactTextH) + (best.rows - 1) * rowGap
-    );
-  }
-
-  return {
-    cols: best.cols,
-    rows: best.rows,
-    maxGridHeight: finalGridH < availH - 2 ? finalGridH : undefined,
-    maxPageWidth,
-    compactMeta,
-  };
-}
-
-export interface ResponsiveGridState {
-  colsPerRow: number;
-  rowsPerPage: number;
-  maxGridHeight?: number;
-  maxPageWidth?: number;
-  compactMeta: boolean;
-  isMobileView: boolean;
-  isCompactDesktop: boolean;
-}
-
-export function applyBrowsePageWidth(
-  root: HTMLElement,
-  state: ResponsiveGridState
-): void {
-  root.style.maxWidth = state.maxPageWidth ? `${state.maxPageWidth}px` : "";
-  root.classList.toggle(
-    "is-narrow-cap",
-    Boolean(state.maxPageWidth && state.maxPageWidth < 1900)
-  );
-}
-
 let safeAreaProbeEl: HTMLDivElement | null = null;
 let iosTopShieldEl: HTMLElement | null = null;
 let iosTopShieldRaf = 0;
@@ -636,15 +403,18 @@ export function getResponsiveGridState(twoRowMobileHeader = false): ResponsiveGr
   const rawH =
     standaloneH ?? (typeof window !== "undefined" ? window.innerHeight : 720);
   const h = Math.max(320, rawH - getSafeAreaVerticalInset(w));
-  const layout = getGridLayout(w, h, twoRowMobileHeader);
+  const metrics = getBrowseMetrics(w, rawH, twoRowMobileHeader);
+  const layout = getGridLayout(w, h, twoRowMobileHeader, rawH);
   return {
     colsPerRow: layout.cols,
     rowsPerPage: layout.rows,
     maxGridHeight: layout.maxGridHeight,
     maxPageWidth: layout.maxPageWidth,
     compactMeta: layout.compactMeta,
-    isMobileView: w < 640,
-    isCompactDesktop: isCompactDesktopHeight(w, rawH),
+    isMobileView: metrics.isMobile,
+    isCompactDesktop: metrics.isCompactDesktop,
+    density: metrics.density,
+    metrics,
   };
 }
 
@@ -667,7 +437,10 @@ export function observeResponsiveGrid(
       next.maxPageWidth !== current.maxPageWidth ||
       next.compactMeta !== current.compactMeta ||
       next.isMobileView !== current.isMobileView ||
-      next.isCompactDesktop !== current.isCompactDesktop
+      next.isCompactDesktop !== current.isCompactDesktop ||
+      next.density !== current.density ||
+      next.metrics.colGap !== current.metrics.colGap ||
+      next.metrics.rowGap !== current.metrics.rowGap
     ) {
       current = next;
       onChange(next);

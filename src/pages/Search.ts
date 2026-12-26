@@ -7,14 +7,12 @@ import { t } from "../i18n";
 import { icons } from "../icons";
 import { MediaItem } from "../types";
 import {
-  GRID_COLS_CLASS,
-  GRID_ROWS_CLASS,
   appendGridPlaceholders,
+  applyBrowseGridLayout,
   applyBrowsePageWidth,
   attachGridEdgePagination,
   attachHorizontalSwipe,
   attachWheelPagination,
-  cn,
   copyTextWithFallback,
   escapeHtml,
   observeResponsiveGrid,
@@ -732,15 +730,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
     if (loading) {
       const grid = document.createElement("div");
-      grid.className = cn(
-        "media-grid",
-        GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-        GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2",
-        gridState.compactMeta && "is-compact-meta"
-      );
-      grid.style.maxHeight = gridState.maxGridHeight
-        ? `${gridState.maxGridHeight}px`
-        : "";
+      applyBrowseGridLayout(grid, gridState);
       renderSkeletonCards(grid, itemsPerPage);
       stage.replaceChildren(grid);
       return;
@@ -753,15 +743,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
     if (visibleResults.length > 0) {
       const grid = document.createElement("div");
-      grid.className = cn(
-        "media-grid",
-        GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-        GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2",
-        gridState.compactMeta && "is-compact-meta"
-      );
-      grid.style.maxHeight = gridState.maxGridHeight
-        ? `${gridState.maxGridHeight}px`
-        : "";
+      applyBrowseGridLayout(grid, gridState);
 
       gridRenderAbort = new AbortController();
       const placeholderCount = Math.max(0, itemsPerPage - visibleResults.length);

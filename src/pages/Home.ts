@@ -12,16 +12,14 @@ import { getLocalizedCategories, t } from "../i18n";
 import { icons } from "../icons";
 import { MEDIA_CATEGORIES, MediaItem, normalizeCategoryId } from "../types";
 import {
-  GRID_COLS_CLASS,
-  GRID_ROWS_CLASS,
   appendGridPlaceholders,
+  applyBrowseGridLayout,
   applyBrowsePageWidth,
   applyIndicatorPosition,
   attachGridEdgePagination,
   attachHorizontalSwipe,
+  attachTopBarLayout,
   attachWheelPagination,
-  cn,
-  computeCategoryPillLayout,
   createPillTrack,
   observeResponsiveGrid,
   renderSkeletonCards,
@@ -155,21 +153,12 @@ export function mount(container: HTMLElement): ViewCleanup {
   centerWrap.className = "top-bar-center";
 
   const categories = getLocalizedCategories();
-  const getCategoryPillLayout = () =>
-    computeCategoryPillLayout(
-      categories.length,
-      gridState.isMobileView,
-      gridState.isCompactDesktop,
-      false,
-      gridState.maxPageWidth
-    );
-  const initCatLayout = getCategoryPillLayout();
 
   const categoryTrack = createPillTrack({
     items: categories,
     activeId: category,
-    pillWidth: initCatLayout.pillWidth,
-    autoWidth: initCatLayout.autoWidth,
+    pillWidth: gridState.isMobileView ? 72 : gridState.isCompactDesktop ? 70 : 78,
+    autoWidth: true,
     trackClass: "pill-track--category",
     leftAriaLabel: t("common.scrollCatsLeft"),
     rightAriaLabel: t("common.scrollCatsRight"),
@@ -220,6 +209,16 @@ export function mount(container: HTMLElement): ViewCleanup {
   root.append(topBar, stage);
   container.replaceChildren(root);
 
+  const topBarLayout = attachTopBarLayout({
+    topBar,
+    leftEl: mediaToggle,
+    rightEl: rightWrap,
+    track: categoryTrack,
+    itemCount: categories.length,
+    getDensity: () => gridState.density,
+    signal,
+  });
+
   let gridRenderAbort: AbortController | null = null;
   let movieFetchAbort: AbortController | null = null;
   let tvFetchAbort: AbortController | null = null;
@@ -249,11 +248,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   };
 
   const updateMediaToggle = (animate = true) => {
-    const tabW = gridState.isMobileView
-      ? 72
-      : gridState.isCompactDesktop
-      ? 76
-      : 88;
+    const tabW = gridState.metrics.mediaTabW;
     const idx = mediaType === "tv" ? 1 : 0;
     applyIndicatorPosition(
       mediaIndicator,
@@ -273,18 +268,8 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   const updateControlWidths = () => {
     updateMediaToggle(false);
-    const catLayout = getCategoryPillLayout();
-    categoryTrack.setPillWidth(catLayout.pillWidth, false, catLayout.autoWidth);
+    topBarLayout.sync();
   };
-
-  window.addEventListener(
-    "resize",
-    () => {
-      const catLayout = getCategoryPillLayout();
-      categoryTrack.setPillWidth(catLayout.pillWidth, false, catLayout.autoWidth);
-    },
-    { signal }
-  );
 
   const setPage = (nextPageVal: number) => {
     page = nextPageVal;
@@ -344,15 +329,7 @@ export function mount(container: HTMLElement): ViewCleanup {
     prevBtn.disabled = loading || page <= 0;
     nextBtn.disabled = loading || page >= totalPages - 1;
 
-    grid.className = cn(
-      "media-grid",
-      GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-      GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2",
-      gridState.compactMeta && "is-compact-meta"
-    );
-    grid.style.maxHeight = gridState.maxGridHeight
-      ? `${gridState.maxGridHeight}px`
-      : "";
+    applyBrowseGridLayout(grid, gridState);
 
     if (loading) {
       if (grid.parentElement !== stage) {

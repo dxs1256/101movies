@@ -11,16 +11,14 @@ import { openSyncModal, type SyncModalController } from "../components/SyncModal
 import { getLocalizedCategories, t } from "../i18n";
 import { MEDIA_CATEGORIES, MediaItem, normalizeCategoryId } from "../types";
 import {
-  GRID_COLS_CLASS,
-  GRID_ROWS_CLASS,
   appendGridPlaceholders,
+  applyBrowseGridLayout,
   applyBrowsePageWidth,
   applyIndicatorPosition,
   attachGridEdgePagination,
   attachHorizontalSwipe,
+  attachTopBarLayout,
   attachWheelPagination,
-  cn,
-  computeCategoryPillLayout,
   createPillTrack,
   observeResponsiveGrid,
   renderSkeletonCards,
@@ -34,9 +32,6 @@ const ALL_YEARS = Array.from(
   { length: CURRENT_YEAR - START_YEAR + 1 },
   (_, i) => CURRENT_YEAR - i
 );
-
-const YEAR_PILL_WIDTH_DESKTOP = 64;
-const YEAR_PILL_WIDTH_MOBILE = 54;
 
 export function mount(container: HTMLElement): ViewCleanup {
   const ac = new AbortController();
@@ -135,21 +130,12 @@ export function mount(container: HTMLElement): ViewCleanup {
   centerWrap.className = "top-bar-center";
 
   const categories = getLocalizedCategories();
-  const getGenrePillLayout = () =>
-    computeCategoryPillLayout(
-      categories.length,
-      gridState.isMobileView,
-      gridState.isCompactDesktop,
-      true,
-      gridState.maxPageWidth
-    );
-  const initGenreLayout = getGenrePillLayout();
 
   const genreTrack = createPillTrack({
     items: categories,
     activeId: genre,
-    pillWidth: initGenreLayout.pillWidth,
-    autoWidth: initGenreLayout.autoWidth,
+    pillWidth: gridState.isMobileView ? 72 : gridState.isCompactDesktop ? 70 : 78,
+    autoWidth: true,
     trackClass: "pill-track--category",
     leftAriaLabel: t("common.scrollCatsLeft"),
     rightAriaLabel: t("common.scrollCatsRight"),
@@ -171,9 +157,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   const yearTrack = createPillTrack({
     items: ALL_YEARS.map((y) => ({ id: String(y), label: String(y) })),
     activeId: String(year),
-    pillWidth: gridState.isMobileView
-      ? YEAR_PILL_WIDTH_MOBILE
-      : YEAR_PILL_WIDTH_DESKTOP,
+    pillWidth: gridState.metrics.yearPillW,
     trackClass: "pill-track--year",
     leftAriaLabel: t("common.scrollYearsNew"),
     rightAriaLabel: t("common.scrollYearsOld"),
@@ -197,6 +181,16 @@ export function mount(container: HTMLElement): ViewCleanup {
   stage.className = "browse-stage";
   root.append(topBar, stage);
   container.replaceChildren(root);
+
+  const topBarLayout = attachTopBarLayout({
+    topBar,
+    leftEl: mediaToggle,
+    rightEl: rightWrap,
+    track: genreTrack,
+    itemCount: categories.length,
+    getDensity: () => gridState.density,
+    signal,
+  });
 
   let hasError = false;
   let gridRenderAbort: AbortController | null = null;
@@ -223,11 +217,7 @@ export function mount(container: HTMLElement): ViewCleanup {
   };
 
   const updateMediaToggle = (animate = true) => {
-    const tabW = gridState.isMobileView
-      ? 72
-      : gridState.isCompactDesktop
-      ? 76
-      : 88;
+    const tabW = gridState.metrics.mediaTabW;
     const idx = mediaType === "tv" ? 1 : 0;
     applyIndicatorPosition(
       mediaIndicator,
@@ -247,30 +237,9 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   const updateControlWidths = () => {
     updateMediaToggle(false);
-    const genreLayout = getGenrePillLayout();
-    genreTrack.setPillWidth(
-      genreLayout.pillWidth,
-      false,
-      genreLayout.autoWidth
-    );
-    yearTrack.setPillWidth(
-      gridState.isMobileView ? YEAR_PILL_WIDTH_MOBILE : YEAR_PILL_WIDTH_DESKTOP,
-      false
-    );
+    yearTrack.setPillWidth(gridState.metrics.yearPillW, false);
+    topBarLayout.sync();
   };
-
-  window.addEventListener(
-    "resize",
-    () => {
-      const genreLayout = getGenrePillLayout();
-      genreTrack.setPillWidth(
-        genreLayout.pillWidth,
-        false,
-        genreLayout.autoWidth
-      );
-    },
-    { signal }
-  );
 
   const setPage = (nextPageVal: number) => {
     savePage(nextPageVal);
@@ -333,15 +302,7 @@ export function mount(container: HTMLElement): ViewCleanup {
     }
 
     const grid = document.createElement("div");
-    grid.className = cn(
-      "media-grid",
-      GRID_COLS_CLASS[gridState.colsPerRow] || "grid-cols-6",
-      GRID_ROWS_CLASS[gridState.rowsPerPage] || "grid-rows-2",
-      gridState.compactMeta && "is-compact-meta"
-    );
-    if (gridState.maxGridHeight) {
-      grid.style.maxHeight = `${gridState.maxGridHeight}px`;
-    }
+    applyBrowseGridLayout(grid, gridState);
 
     if (loading) {
       renderSkeletonCards(grid, itemsPerPage);
