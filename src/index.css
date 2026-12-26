@@ -396,6 +396,7 @@ svg {
   flex-direction: column;
   height: 100%;
   width: 100%;
+  margin: 0 auto;
   overflow: hidden;
   background-color: #000000;
 }
@@ -622,6 +623,17 @@ svg {
     left: 50%;
     transform: translateX(-50%);
   }
+}
+
+.browse-page.is-narrow-cap .top-bar .top-bar-center {
+  flex: 1 1 0%;
+  position: static;
+  left: auto;
+  transform: none;
+}
+
+.browse-page.is-narrow-cap .top-bar .top-bar-center .pill-arrow-btn {
+  display: flex;
 }
 
 /* Scrollable Pill Track Switcher */
@@ -1410,13 +1422,27 @@ svg {
   margin-right: 12px;
 }
 
+.media-grid.grid-cols-9 > * {
+  width: calc((100% - 97px) / 9);
+  max-width: calc((100% - 97px) / 9);
+  margin-right: 12px;
+}
+
+.media-grid.grid-cols-10 > * {
+  width: calc((100% - 109px) / 10);
+  max-width: calc((100% - 109px) / 10);
+  margin-right: 12px;
+}
+
 .media-grid.grid-cols-2 > *:nth-child(2n),
 .media-grid.grid-cols-3 > *:nth-child(3n),
 .media-grid.grid-cols-4 > *:nth-child(4n),
 .media-grid.grid-cols-5 > *:nth-child(5n),
 .media-grid.grid-cols-6 > *:nth-child(6n),
 .media-grid.grid-cols-7 > *:nth-child(7n),
-.media-grid.grid-cols-8 > *:nth-child(8n) {
+.media-grid.grid-cols-8 > *:nth-child(8n),
+.media-grid.grid-cols-9 > *:nth-child(9n),
+.media-grid.grid-cols-10 > *:nth-child(10n) {
   margin-right: 0;
 }
 
@@ -1484,13 +1510,27 @@ svg {
     margin-right: 20px;
   }
 
+  .media-grid.grid-cols-9 > * {
+    width: calc((100% - 161px) / 9);
+    max-width: calc((100% - 161px) / 9);
+    margin-right: 20px;
+  }
+
+  .media-grid.grid-cols-10 > * {
+    width: calc((100% - 181px) / 10);
+    max-width: calc((100% - 181px) / 10);
+    margin-right: 20px;
+  }
+
   .media-grid.grid-cols-2 > *:nth-child(2n),
   .media-grid.grid-cols-3 > *:nth-child(3n),
   .media-grid.grid-cols-4 > *:nth-child(4n),
   .media-grid.grid-cols-5 > *:nth-child(5n),
   .media-grid.grid-cols-6 > *:nth-child(6n),
   .media-grid.grid-cols-7 > *:nth-child(7n),
-  .media-grid.grid-cols-8 > *:nth-child(8n) {
+  .media-grid.grid-cols-8 > *:nth-child(8n),
+  .media-grid.grid-cols-9 > *:nth-child(9n),
+  .media-grid.grid-cols-10 > *:nth-child(10n) {
     margin-right: 0;
   }
 
@@ -1554,13 +1594,27 @@ svg {
     margin-right: 28px;
   }
 
+  .media-grid.grid-cols-9 > * {
+    width: calc((100% - 225px) / 9);
+    max-width: calc((100% - 225px) / 9);
+    margin-right: 28px;
+  }
+
+  .media-grid.grid-cols-10 > * {
+    width: calc((100% - 253px) / 10);
+    max-width: calc((100% - 253px) / 10);
+    margin-right: 28px;
+  }
+
   .media-grid.grid-cols-2 > *:nth-child(2n),
   .media-grid.grid-cols-3 > *:nth-child(3n),
   .media-grid.grid-cols-4 > *:nth-child(4n),
   .media-grid.grid-cols-5 > *:nth-child(5n),
   .media-grid.grid-cols-6 > *:nth-child(6n),
   .media-grid.grid-cols-7 > *:nth-child(7n),
-  .media-grid.grid-cols-8 > *:nth-child(8n) {
+  .media-grid.grid-cols-8 > *:nth-child(8n),
+  .media-grid.grid-cols-9 > *:nth-child(9n),
+  .media-grid.grid-cols-10 > *:nth-child(10n) {
     margin-right: 0;
   }
 
@@ -1601,7 +1655,13 @@ svg {
 .media-grid.grid-cols-5.grid-rows-4 > *:nth-child(n+16),
 .media-grid.grid-cols-6.grid-rows-4 > *:nth-child(n+19),
 .media-grid.grid-cols-7.grid-rows-4 > *:nth-child(n+22),
-.media-grid.grid-cols-8.grid-rows-4 > *:nth-child(n+25) {
+.media-grid.grid-cols-8.grid-rows-4 > *:nth-child(n+25),
+.media-grid.grid-cols-9.grid-rows-2 > *:nth-child(n+10),
+.media-grid.grid-cols-10.grid-rows-2 > *:nth-child(n+11),
+.media-grid.grid-cols-9.grid-rows-3 > *:nth-child(n+19),
+.media-grid.grid-cols-10.grid-rows-3 > *:nth-child(n+21),
+.media-grid.grid-cols-9.grid-rows-4 > *:nth-child(n+28),
+.media-grid.grid-cols-10.grid-rows-4 > *:nth-child(n+31) {
   margin-bottom: 0;
 }
 
@@ -1649,6 +1709,12 @@ svg {
   .media-grid.grid-cols-8 {
     grid-template-columns: repeat(8, minmax(0, 1fr));
   }
+  .media-grid.grid-cols-9 {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+  .media-grid.grid-cols-10 {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
 
   .media-grid.grid-rows-1 {
     grid-template-rows: repeat(1, minmax(0, 1fr));
@@ -1669,7 +1735,9 @@ svg {
   .media-grid.grid-cols-5 > *,
   .media-grid.grid-cols-6 > *,
   .media-grid.grid-cols-7 > *,
-  .media-grid.grid-cols-8 > * {
+  .media-grid.grid-cols-8 > *,
+  .media-grid.grid-cols-9 > *,
+  .media-grid.grid-cols-10 > * {
     width: 100%;
     max-width: 100%;
     height: 100%;
@@ -3822,6 +3890,30 @@ svg {
   overflow: hidden;
   background-color: #000000;
   pointer-events: none;
+}
+
+@media (min-aspect-ratio: 24/10) {
+  .player-hero {
+    left: 50%;
+    right: auto;
+    width: 220vh;
+    max-width: 100%;
+    transform: translateX(-50%);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      #000000 10%,
+      #000000 90%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      #000000 10%,
+      #000000 90%,
+      transparent 100%
+    );
+  }
 }
 
 .player-hero--skeleton {

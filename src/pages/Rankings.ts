@@ -14,6 +14,7 @@ import {
   GRID_COLS_CLASS,
   GRID_ROWS_CLASS,
   appendGridPlaceholders,
+  applyBrowsePageWidth,
   applyIndicatorPosition,
   attachGridEdgePagination,
   attachHorizontalSwipe,
@@ -81,6 +82,7 @@ export function mount(container: HTMLElement): ViewCleanup {
     true,
     (next) => {
       gridState = next;
+      applyBrowsePageWidth(root, next);
       updateControlWidths();
       renderStage();
     },
@@ -89,6 +91,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   const root = document.createElement("div");
   root.className = "browse-page";
+  applyBrowsePageWidth(root, gridState);
 
   const topBar = document.createElement("div");
   topBar.className = "top-bar top-bar--rankings";
@@ -137,7 +140,8 @@ export function mount(container: HTMLElement): ViewCleanup {
       categories.length,
       gridState.isMobileView,
       gridState.isCompactDesktop,
-      true
+      true,
+      gridState.maxPageWidth
     );
   const initGenreLayout = getGenrePillLayout();
 

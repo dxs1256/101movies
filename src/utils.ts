@@ -208,6 +208,7 @@ export interface GridLayoutConfig {
   cols: number;
   rows: number;
   maxGridHeight?: number;
+  maxPageWidth?: number;
   compactMeta: boolean;
 }
 
@@ -219,6 +220,8 @@ export const GRID_COLS_CLASS: Record<number, string> = {
   6: "grid-cols-6",
   7: "grid-cols-7",
   8: "grid-cols-8",
+  9: "grid-cols-9",
+  10: "grid-cols-10",
 };
 
 export const GRID_ROWS_CLASS: Record<number, string> = {
@@ -244,10 +247,12 @@ export function computeCategoryPillLayout(
   count: number,
   isMobile: boolean,
   isCompactDesktop: boolean,
-  isRankings: boolean
+  isRankings: boolean,
+  containerWidth?: number
 ): { pillWidth: number; autoWidth: boolean } {
   if (isMobile) return { pillWidth: 72, autoWidth: true };
-  const winW = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const winW =
+    containerWidth ?? (typeof window !== "undefined" ? window.innerWidth : 1280);
   const px = isCompactDesktop ? 48 : winW >= 768 ? 64 : 48;
   const leftW = isCompactDesktop ? 164 : 190;
   const rightW = isRankings
@@ -284,6 +289,7 @@ export function computeCategoryPillLayout(
 // Show the year subtitle only once natural poster ratio reaches 1.42;
 // capping compact-meta posters at 1.42 keeps poster height strictly non-decreasing across the transition.
 const COMPACT_META_RATIO = 1.42;
+const ULTRAWIDE_TARGET_RATIO = 1.45;
 
 export function getGridLayout(
   width: number,
@@ -313,7 +319,8 @@ export function getGridLayout(
   const py = compactDesk ? 12 : width >= 768 ? 20 : width >= 640 ? 16 : 12;
 
   const availH = Math.max(160, height - topBarH - botClear - py * 2);
-  const availW = Math.max(240, width - px);
+  let availW = Math.max(240, width - px);
+  let maxPageWidth: number | undefined;
 
   if (height < 500) {
     const cols = width >= 768 ? 6 : width >= 640 ? 3 : 2;
@@ -323,8 +330,26 @@ export function getGridLayout(
     return { cols, rows: 1, compactMeta };
   }
 
+  // Ultrawide OLED support: use 9-10 columns on 21:9, and horizontally cap/center
+  // extreme wide displays (e.g. 32:9 Odyssey G9) so posters keep healthy 2:3 framing.
+  const isUltrawide =
+    (width >= 2000 && width / height >= 2.15) ||
+    (width >= 1400 && width / height >= 2.4);
+  if (isUltrawide) {
+    const twoRowPosterH = Math.max(120, (availH - rowGap - 2 * fullTextH) / 2);
+    const max10ColGridW = Math.round(
+      10 * (twoRowPosterH / ULTRAWIDE_TARGET_RATIO) + 9 * colGap
+    );
+    if (availW > max10ColGridW + 12) {
+      availW = max10ColGridW;
+      maxPageWidth = max10ColGridW + px;
+    }
+  }
+
   let candidates: [number, number][];
-  if (width >= 1280) {
+  if (isUltrawide) {
+    candidates = [[10, 2], [9, 2], [8, 2], [7, 2], [6, 2]];
+  } else if (width >= 1280) {
     candidates = [[8, 2], [7, 2], [6, 2], [5, 2], [7, 3], [6, 3], [5, 3], [4, 3]];
   } else if (width >= 1024) {
     candidates = [[7, 2], [6, 2], [5, 2], [4, 2], [6, 3], [5, 3], [4, 3]];
@@ -397,7 +422,7 @@ export function getGridLayout(
         maxGridHeight = compGridH;
       }
     }
-    return { cols, rows, maxGridHeight, compactMeta };
+    return { cols, rows, maxGridHeight, maxPageWidth, compactMeta };
   }
 
   // Adaptive compact meta: hide the year subtitle when natural poster ratio < COMPACT_META_RATIO
@@ -417,6 +442,7 @@ export function getGridLayout(
     cols: best.cols,
     rows: best.rows,
     maxGridHeight: finalGridH < availH - 2 ? finalGridH : undefined,
+    maxPageWidth,
     compactMeta,
   };
 }
@@ -425,9 +451,21 @@ export interface ResponsiveGridState {
   colsPerRow: number;
   rowsPerPage: number;
   maxGridHeight?: number;
+  maxPageWidth?: number;
   compactMeta: boolean;
   isMobileView: boolean;
   isCompactDesktop: boolean;
+}
+
+export function applyBrowsePageWidth(
+  root: HTMLElement,
+  state: ResponsiveGridState
+): void {
+  root.style.maxWidth = state.maxPageWidth ? `${state.maxPageWidth}px` : "";
+  root.classList.toggle(
+    "is-narrow-cap",
+    Boolean(state.maxPageWidth && state.maxPageWidth < 1900)
+  );
 }
 
 let safeAreaProbeEl: HTMLDivElement | null = null;
@@ -603,6 +641,7 @@ export function getResponsiveGridState(twoRowMobileHeader = false): ResponsiveGr
     colsPerRow: layout.cols,
     rowsPerPage: layout.rows,
     maxGridHeight: layout.maxGridHeight,
+    maxPageWidth: layout.maxPageWidth,
     compactMeta: layout.compactMeta,
     isMobileView: w < 640,
     isCompactDesktop: isCompactDesktopHeight(w, rawH),
@@ -625,6 +664,7 @@ export function observeResponsiveGrid(
       next.colsPerRow !== current.colsPerRow ||
       next.rowsPerPage !== current.rowsPerPage ||
       next.maxGridHeight !== current.maxGridHeight ||
+      next.maxPageWidth !== current.maxPageWidth ||
       next.compactMeta !== current.compactMeta ||
       next.isMobileView !== current.isMobileView ||
       next.isCompactDesktop !== current.isCompactDesktop

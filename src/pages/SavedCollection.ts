@@ -9,6 +9,7 @@ import {
   GRID_COLS_CLASS,
   GRID_ROWS_CLASS,
   appendGridPlaceholders,
+  applyBrowsePageWidth,
   applyIndicatorPosition,
   attachGridEdgePagination,
   attachHorizontalSwipe,
@@ -80,6 +81,7 @@ export function mountSavedCollection(
     true,
     (next) => {
       gridState = next;
+      applyBrowsePageWidth(root, next);
       updateFilterToggle(false);
       renderStage();
     },
@@ -88,6 +90,7 @@ export function mountSavedCollection(
 
   const root = document.createElement("div");
   root.className = "browse-page";
+  applyBrowsePageWidth(root, gridState);
 
   const topBar = document.createElement("div");
   topBar.className = "top-bar top-bar--collection";
