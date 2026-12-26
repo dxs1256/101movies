@@ -1101,6 +1101,7 @@ export function mount(
             loadingSeasonNum = null;
             missingSeasonEmpty.add(targetSeasonNum);
             renderActionsRight();
+            onDone?.();
           }
           return;
         }
@@ -1609,6 +1610,7 @@ export function mount(
       failoverStartServerIndex = serverIdx;
     }
     retrySeq++;
+    resumeSeq++;
     playbackError = false;
     midPlaybackError = false;
     retryingStream = false;
@@ -2980,44 +2982,108 @@ export function mount(
       `;
       btn.addEventListener("click", () => {
         syncPopoverViewToActive();
-        const derived = getDerivedState();
-        const currentSeasonNum = derived.currentSeasonGroup?.seasonNumber;
-        const currentEpLabel = derived.activeEpisodeObj?.name;
-        const nextSeasonIdx = resolveTargetSeasonIndex(
-          src,
-          currentSeasonNum,
-          activeSeasonIndex
-        );
-        const resolvedSeasonObj =
-          src.seasons && src.seasons.length > 0
-            ? src.seasons[nextSeasonIdx < src.seasons.length ? nextSeasonIdx : 0]
-            : null;
-        const seasonMismatch =
-          currentSeasonNum !== undefined &&
-          (resolvedSeasonObj
-            ? resolvedSeasonObj.seasonNumber !== currentSeasonNum
-            : currentSeasonNum > 1);
-        const nextSeasonEps = resolvedSeasonObj
-          ? resolvedSeasonObj.episodes || []
-          : src.episodes || [];
-        const nextEpMatch = seasonMismatch
-          ? { index: 0, matched: false }
-          : resolveEpisodeMatch(
-              nextSeasonEps,
-              currentEpLabel,
-              activeEpisodeIndex
-            );
-        const keepTime =
-          isPlaying &&
-          !seasonMismatch &&
-          (nextEpMatch.matched || activeEpisodeIndex < nextSeasonEps.length);
-        const seekTime = keepTime ? currentVideoTime : 0;
-        startPlaybackWithProgress(
-          absoluteIndex,
-          nextSeasonIdx,
-          nextEpMatch.index,
-          seekTime
-        );
+        manualRestoreCanceled = true;
+
+        const launchFromServer = (targetIdx: number, useSaved: boolean) => {
+          const targetSrc = sources[targetIdx];
+          if (!targetSrc) return;
+          const derived = getDerivedState();
+          const baseSeasonNum =
+            useSaved && savedProgress
+              ? savedProgress.seasonNumber
+              : derived.currentSeasonGroup?.seasonNumber;
+          const baseSeasonIdx =
+            useSaved && savedProgress
+              ? savedProgress.seasonIndex ?? 0
+              : activeSeasonIndex;
+          const baseEpLabel =
+            useSaved && savedProgress
+              ? savedProgress.episodeLabel
+              : derived.activeEpisodeObj?.name;
+          const baseEpIdx =
+            useSaved && savedProgress
+              ? savedProgress.episodeIndex ?? 0
+              : activeEpisodeIndex;
+          const nextSeasonIdx = resolveTargetSeasonIndex(
+            targetSrc,
+            baseSeasonNum,
+            baseSeasonIdx
+          );
+          const resolvedSeasonObj =
+            targetSrc.seasons && targetSrc.seasons.length > 0
+              ? targetSrc.seasons[
+                  nextSeasonIdx < targetSrc.seasons.length ? nextSeasonIdx : 0
+                ]
+              : null;
+          const seasonMismatch =
+            baseSeasonNum !== undefined &&
+            (resolvedSeasonObj
+              ? resolvedSeasonObj.seasonNumber !== baseSeasonNum
+              : baseSeasonNum > 1);
+          const nextSeasonEps = resolvedSeasonObj
+            ? resolvedSeasonObj.episodes || []
+            : targetSrc.episodes || [];
+          const nextEpMatch = seasonMismatch
+            ? { index: 0, matched: false }
+            : resolveEpisodeMatch(nextSeasonEps, baseEpLabel, baseEpIdx);
+          const canCarryTime =
+            !seasonMismatch &&
+            (nextEpMatch.matched || baseEpIdx < nextSeasonEps.length);
+          let seekTime = 0;
+          if (canCarryTime && isPlaying) {
+            seekTime =
+              hlsController?.getEffectivePlaybackTime() || currentVideoTime;
+          } else if (canCarryTime && useSaved && savedProgress) {
+            const savedTime = savedProgress.currentTime ?? 0;
+            seekTime =
+              savedProgress.duration &&
+              savedProgress.duration > 60 &&
+              savedTime >= savedProgress.duration - 15
+                ? 0
+                : savedTime;
+          }
+          startPlaybackWithProgress(
+            targetIdx,
+            seasonMismatch ? 0 : nextSeasonIdx,
+            nextEpMatch.index,
+            seekTime
+          );
+        };
+
+        if (!isPlaying && savedProgress) {
+          const savedSeasonNum = savedProgress.seasonNumber;
+          const srcSeasons = src.seasons || [];
+          if (
+            savedSeasonNum !== undefined &&
+            savedSeasonNum > 1 &&
+            srcSeasons.length > 0 &&
+            !srcSeasons.some((s) => s.seasonNumber === savedSeasonNum) &&
+            findBestServerForSeason(savedSeasonNum) < 0 &&
+            !missingSeasonEmpty.has(savedSeasonNum)
+          ) {
+            const myResumeSeq = ++resumeSeq;
+            const clickedSourceId = src.sourceId;
+            loadMissingSeason(savedSeasonNum, () => {
+              if (signal.aborted || myResumeSeq !== resumeSeq || isPlaying) {
+                return;
+              }
+              const foundIdx = sources.findIndex(
+                (s) => s.sourceId === clickedSourceId
+              );
+              const refreshedIdx =
+                foundIdx >= 0
+                  ? foundIdx
+                  : Math.min(absoluteIndex, sources.length - 1);
+              if (refreshedIdx < 0) return;
+              launchFromServer(refreshedIdx, Boolean(savedProgress));
+            });
+            return;
+          }
+          launchFromServer(absoluteIndex, true);
+          return;
+        }
+
+        launchFromServer(absoluteIndex, false);
       });
       list.appendChild(btn);
     });
