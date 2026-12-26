@@ -30,7 +30,8 @@ function isValidApkBuffer(buf) {
 async function main() {
   fs.mkdirSync(path.dirname(DIST_APK), { recursive: true });
 
-  try {
+  for (const APK_URL of APK_URLS) {
+   try {
     const res = await fetch(APK_URL, {
       redirect: "follow",
       signal: AbortSignal.timeout(15_000),
@@ -52,6 +53,7 @@ async function main() {
     console.warn(
       `[fetch-tv-apk] Failed to fetch ${APK_URL}: ${err?.message || err}`
     );
+   }
   }
 
   for (const fallbackPath of LOCAL_FALLBACK_APKS) {

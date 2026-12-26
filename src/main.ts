@@ -512,8 +512,6 @@ function bootstrap() {
     const maxNavTabW = metrics.maxNavTabW;
     const navTabWidth = isMobileNav
       ? Math.max(54, Math.min(maxNavTabW, Math.floor((window.innerWidth - 42) / navTabCount)))
-          )
-        )
       : Math.max(
           76,
           Math.min(
