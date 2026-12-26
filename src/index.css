@@ -824,6 +824,24 @@ svg {
   pointer-events: none;
 }
 
+.pill-track--auto .pill-indicator {
+  transition: transform 500ms cubic-bezier(0.25, 1, 0.5, 1),
+    width 500ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.pill-track--auto .pill-btn {
+  width: auto;
+  min-width: 44px;
+  padding: 0 11px;
+}
+
+@media (min-width: 640px) {
+  .pill-track--auto .pill-btn {
+    min-width: 52px;
+    padding: 0 14px;
+  }
+}
+
 .pill-btn {
   position: relative;
   z-index: 10;
@@ -7499,6 +7517,11 @@ html.no-focus-visible .pctrl-btn:not(:disabled):focus > svg {
   .pill-track-inner {
     height: 30px;
     font-size: 13px;
+  }
+
+  .pill-track--auto .pill-btn {
+    min-width: 48px;
+    padding: 0 13px;
   }
 
   .pill-arrow-btn {

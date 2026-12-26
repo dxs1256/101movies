@@ -239,13 +239,13 @@ export function isCompactDesktopHeight(
   return width >= 640 && height <= 780;
 }
 
-export function computeCategoryPillWidth(
+export function computeCategoryPillLayout(
   count: number,
   isMobile: boolean,
   isCompactDesktop: boolean,
   isRankings: boolean
-): number {
-  if (isMobile) return 72;
+): { pillWidth: number; autoWidth: boolean } {
+  if (isMobile) return { pillWidth: 72, autoWidth: true };
   const winW = typeof window !== "undefined" ? window.innerWidth : 1280;
   const px = isCompactDesktop ? 48 : winW >= 768 ? 64 : 48;
   const leftW = isCompactDesktop ? 164 : 190;
@@ -269,13 +269,15 @@ export function computeCategoryPillWidth(
     (availW - 10 - Math.max(0, count - 1) * 4) / Math.max(1, count)
   );
   if (isCompactDesktop) {
-    const minW = 70;
-    const maxW = 76;
-    return rawPerPill >= minW ? Math.min(maxW, rawPerPill) : minW;
+    if (rawPerPill >= 70) {
+      return { pillWidth: Math.min(76, rawPerPill), autoWidth: false };
+    }
+    return { pillWidth: 70, autoWidth: true };
   }
-  const minW = 78;
-  const maxW = 84;
-  return rawPerPill >= minW ? Math.min(maxW, rawPerPill) : minW;
+  if (rawPerPill >= 78) {
+    return { pillWidth: Math.min(84, rawPerPill), autoWidth: false };
+  }
+  return { pillWidth: 78, autoWidth: true };
 }
 
 export function getGridLayout(
@@ -855,7 +857,7 @@ export interface PillTrackItem {
 export interface PillTrackController {
   root: HTMLElement;
   setActive: (id: string, smooth?: boolean) => void;
-  setPillWidth: (width: number, smooth?: boolean) => void;
+  setPillWidth: (width: number, smooth?: boolean, autoWidth?: boolean) => void;
   scrollByDirection: (direction: -1 | 1) => void;
 }
 
@@ -879,6 +881,7 @@ export function createPillTrack(opts: {
 }): PillTrackController {
   const pillGap = opts.pillGap ?? 4;
   let pillWidth = opts.pillWidth;
+  let autoWidth = Boolean(opts.autoWidth);
   let activeId = opts.activeId;
   let isDragging = false;
   let hasDragged = false;
@@ -898,7 +901,7 @@ export function createPillTrack(opts: {
   track.className = cn(
     "pill-track no-scrollbar",
     opts.trackClass,
-    opts.autoWidth && "pill-track--auto"
+    autoWidth && "pill-track--auto"
   );
 
   const inner = document.createElement("div");
@@ -907,7 +910,7 @@ export function createPillTrack(opts: {
   const indicator = document.createElement("div");
   indicator.className = "pill-indicator";
   indicator.setAttribute("aria-hidden", "true");
-  if (!opts.autoWidth) {
+  if (!autoWidth) {
     indicator.style.width = `${pillWidth}px`;
   }
   inner.appendChild(indicator);
@@ -917,7 +920,7 @@ export function createPillTrack(opts: {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = cn("pill-btn", opts.tabularNums && "tabular-nums");
-    if (!opts.autoWidth) {
+    if (!autoWidth) {
       btn.style.width = `${pillWidth}px`;
     }
     btn.tabIndex = 0;
@@ -970,7 +973,7 @@ export function createPillTrack(opts: {
   };
 
   const updateVisualState = (animate = true) => {
-    if (opts.autoWidth) {
+    if (autoWidth) {
       opts.items.forEach((item) => {
         const btn = buttons.get(item.id);
         if (!btn) return;
@@ -1010,7 +1013,7 @@ export function createPillTrack(opts: {
 
   const centerTrack = (smooth: boolean) => {
     if (opts.items.length === 0) return;
-    if (opts.autoWidth) {
+    if (autoWidth) {
       const activeItem = opts.items[getActiveIndex()];
       const activeBtn = activeItem ? buttons.get(activeItem.id) : undefined;
       if (activeBtn) {
@@ -1045,7 +1048,7 @@ export function createPillTrack(opts: {
   };
 
   const scrollByDirection = (direction: -1 | 1) => {
-    if (opts.autoWidth) {
+    if (autoWidth) {
       const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
       const stepPx = Math.max(120, Math.round(track.clientWidth * 0.7));
       let targetLeft = track.scrollLeft + stepPx * direction;
@@ -1143,7 +1146,7 @@ export function createPillTrack(opts: {
   });
 
   const syncTrackLayout = (smooth: boolean) => {
-    if (opts.autoWidth) {
+    if (autoWidth) {
       updateVisualState(false);
     }
     centerTrack(smooth);
@@ -1173,10 +1176,10 @@ export function createPillTrack(opts: {
 
   updateVisualState(false);
   requestAnimationFrame(() => syncTrackLayout(false));
-  if (opts.autoWidth && typeof document !== "undefined" && (document as any).fonts?.ready) {
+  if (typeof document !== "undefined" && (document as any).fonts?.ready) {
     (document as any).fonts.ready
       .then(() => {
-        if (!opts.signal.aborted) {
+        if (!opts.signal.aborted && autoWidth) {
           syncTrackLayout(false);
         }
       })
@@ -1190,9 +1193,14 @@ export function createPillTrack(opts: {
       updateVisualState(smooth);
       centerTrack(smooth);
     },
-    setPillWidth(width: number, smooth = false) {
-      if (!opts.autoWidth && pillWidth === width) return;
+    setPillWidth(width: number, smooth = false, nextAutoWidth?: boolean) {
+      const resolvedAuto =
+        nextAutoWidth !== undefined ? nextAutoWidth : autoWidth;
+      const modeChanged = resolvedAuto !== autoWidth;
+      if (!modeChanged && !resolvedAuto && pillWidth === width) return;
+      autoWidth = resolvedAuto;
       pillWidth = width;
+      track.classList.toggle("pill-track--auto", autoWidth);
       updateVisualState(false);
       centerTrack(smooth);
     },

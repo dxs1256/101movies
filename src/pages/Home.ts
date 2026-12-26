@@ -20,7 +20,7 @@ import {
   attachHorizontalSwipe,
   attachWheelPagination,
   cn,
-  computeCategoryPillWidth,
+  computeCategoryPillLayout,
   createPillTrack,
   observeResponsiveGrid,
   renderSkeletonCards,
@@ -152,18 +152,20 @@ export function mount(container: HTMLElement): ViewCleanup {
   centerWrap.className = "top-bar-center";
 
   const categories = getLocalizedCategories();
-  const getCategoryPillWidth = () =>
-    computeCategoryPillWidth(
+  const getCategoryPillLayout = () =>
+    computeCategoryPillLayout(
       categories.length,
       gridState.isMobileView,
       gridState.isCompactDesktop,
       false
     );
+  const initCatLayout = getCategoryPillLayout();
 
   const categoryTrack = createPillTrack({
     items: categories,
     activeId: category,
-    pillWidth: getCategoryPillWidth(),
+    pillWidth: initCatLayout.pillWidth,
+    autoWidth: initCatLayout.autoWidth,
     trackClass: "pill-track--category",
     leftAriaLabel: t("common.scrollCatsLeft"),
     rightAriaLabel: t("common.scrollCatsRight"),
@@ -267,12 +269,16 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   const updateControlWidths = () => {
     updateMediaToggle(false);
-    categoryTrack.setPillWidth(getCategoryPillWidth(), false);
+    const catLayout = getCategoryPillLayout();
+    categoryTrack.setPillWidth(catLayout.pillWidth, false, catLayout.autoWidth);
   };
 
   window.addEventListener(
     "resize",
-    () => categoryTrack.setPillWidth(getCategoryPillWidth(), false),
+    () => {
+      const catLayout = getCategoryPillLayout();
+      categoryTrack.setPillWidth(catLayout.pillWidth, false, catLayout.autoWidth);
+    },
     { signal }
   );
 

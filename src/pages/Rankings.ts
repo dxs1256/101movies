@@ -19,7 +19,7 @@ import {
   attachHorizontalSwipe,
   attachWheelPagination,
   cn,
-  computeCategoryPillWidth,
+  computeCategoryPillLayout,
   createPillTrack,
   observeResponsiveGrid,
   renderSkeletonCards,
@@ -132,18 +132,20 @@ export function mount(container: HTMLElement): ViewCleanup {
   centerWrap.className = "top-bar-center";
 
   const categories = getLocalizedCategories();
-  const getGenrePillWidth = () =>
-    computeCategoryPillWidth(
+  const getGenrePillLayout = () =>
+    computeCategoryPillLayout(
       categories.length,
       gridState.isMobileView,
       gridState.isCompactDesktop,
       true
     );
+  const initGenreLayout = getGenrePillLayout();
 
   const genreTrack = createPillTrack({
     items: categories,
     activeId: genre,
-    pillWidth: getGenrePillWidth(),
+    pillWidth: initGenreLayout.pillWidth,
+    autoWidth: initGenreLayout.autoWidth,
     trackClass: "pill-track--category",
     leftAriaLabel: t("common.scrollCatsLeft"),
     rightAriaLabel: t("common.scrollCatsRight"),
@@ -241,7 +243,12 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   const updateControlWidths = () => {
     updateMediaToggle(false);
-    genreTrack.setPillWidth(getGenrePillWidth(), false);
+    const genreLayout = getGenrePillLayout();
+    genreTrack.setPillWidth(
+      genreLayout.pillWidth,
+      false,
+      genreLayout.autoWidth
+    );
     yearTrack.setPillWidth(
       gridState.isMobileView ? YEAR_PILL_WIDTH_MOBILE : YEAR_PILL_WIDTH_DESKTOP,
       false
@@ -250,7 +257,14 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   window.addEventListener(
     "resize",
-    () => genreTrack.setPillWidth(getGenrePillWidth(), false),
+    () => {
+      const genreLayout = getGenrePillLayout();
+      genreTrack.setPillWidth(
+        genreLayout.pillWidth,
+        false,
+        genreLayout.autoWidth
+      );
+    },
     { signal }
   );
 
