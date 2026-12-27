@@ -1,4 +1,4 @@
-import { onLangChange, t } from "../i18n";
+import { isZh, onLangChange, t } from "../i18n";
 import { icons } from "../icons";
 import { safePlay } from "../utils";
 import type { SeekPreviewState } from "./SeekPreview";
@@ -57,6 +57,19 @@ function formatTime(seconds: number): string {
   return `${mins}:${padSecs}`;
 }
 
+function formatClockTime(date: Date, zh: boolean): string {
+  const h = date.getHours();
+  const m = date.getMinutes();
+  const padM = m < 10 ? `0${m}` : `${m}`;
+  if (zh) {
+    const padH = h < 10 ? `0${h}` : `${h}`;
+    return `${padH}:${padM}`;
+  }
+  const suffix = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${h12}:${padM}${suffix}`;
+}
+
 function stopEvent(e: Event): void {
   e.stopPropagation();
 }
@@ -69,6 +82,7 @@ export function createPlayerControls(
   let destroyed = false;
   let controlsTimer: ReturnType<typeof setTimeout> | null = null;
   let singleClickTimer: ReturnType<typeof setTimeout> | null = null;
+  let endTimeTimer: ReturnType<typeof setInterval> | null = null;
   let pointerOverBar = false;
   let isDraggingSeek = false;
   let dragTime = 0;
@@ -94,6 +108,7 @@ export function createPlayerControls(
   let lastMuteKey = "";
   let lastFsKey = "";
   let lastSurroundKey = "";
+  let lastEndText = "";
 
   const isRecentTouch = () => Date.now() - lastTouchAt < 700;
 
@@ -217,7 +232,15 @@ export function createPlayerControls(
   const timeDurEl = document.createElement("span");
   timeDurEl.className = "pctrl-time-dur";
   timeDurEl.textContent = "0:00";
-  timeEl.append(timeCurEl, timeSepEl, timeDurEl);
+  const timeEndDotEl = document.createElement("span");
+  timeEndDotEl.className = "pctrl-time-end-dot";
+  timeEndDotEl.setAttribute("aria-hidden", "true");
+  timeEndDotEl.textContent = "·";
+  timeEndDotEl.hidden = true;
+  const timeEndEl = document.createElement("span");
+  timeEndEl.className = "pctrl-time-ends";
+  timeEndEl.hidden = true;
+  timeEl.append(timeCurEl, timeSepEl, timeDurEl, timeEndDotEl, timeEndEl);
 
   leftGroup.append(playBtn, nextEpBtn, volumeGroup, timeEl);
 
@@ -370,6 +393,30 @@ export function createPlayerControls(
     }
   };
 
+  const syncEndTimeVisual = () => {
+    const dur = getDuration();
+    const cur = isDraggingSeek ? dragTime : video.currentTime || 0;
+    const remaining = dur - cur;
+    if (dur <= 0 || video.ended || remaining < 1) {
+      timeEndDotEl.hidden = true;
+      timeEndEl.hidden = true;
+      lastEndText = "";
+      return;
+    }
+    const rawRate = options.getDisplayPlaybackRate
+      ? options.getDisplayPlaybackRate()
+      : video.playbackRate || 1;
+    const rate = Number.isFinite(rawRate) && rawRate >= 0.25 ? rawRate : 1;
+    const endDate = new Date(Date.now() + (remaining / rate) * 1000);
+    const label = t("player.endsAt", { time: formatClockTime(endDate, isZh()) });
+    if (label !== lastEndText) {
+      lastEndText = label;
+      timeEndEl.textContent = label;
+    }
+    timeEndDotEl.hidden = false;
+    timeEndEl.hidden = false;
+  };
+
   const showControls = (keepOpen = false) => {
     if (destroyed) return;
     clearControlsTimer();
@@ -388,6 +435,7 @@ export function createPlayerControls(
 
     if (keepOpen || pinned) {
       setControlsVisibleClass(true);
+      syncEndTimeVisual();
       if (!pinned) {
         const delayMs =
           inFullscreen && hasFocusInBar ? 4000 : isRecentTouch() ? 3500 : 2500;
@@ -465,6 +513,7 @@ export function createPlayerControls(
     progressThumb.style.left = `${pct}%`;
     timeCurEl.textContent = formatTime(cur);
     timeDurEl.textContent = formatTime(dur);
+    syncEndTimeVisual();
 
     progress.setAttribute("aria-valuemin", "0");
     progress.setAttribute("aria-valuemax", String(Math.round(dur)));
@@ -575,6 +624,7 @@ export function createPlayerControls(
       : t("player.enterPipAria");
     pipBtn.setAttribute("aria-label", pipLabel);
     pipBtn.title = pipLabel;
+    syncEndTimeVisual();
   };
 
   const syncPlaybackStatusVisual = () => {
@@ -635,6 +685,7 @@ export function createPlayerControls(
     syncPlaybackStatusVisual();
     syncVolumeVisual();
     syncRightControls();
+    syncEndTimeVisual();
   };
 
   const syncState = () => {
@@ -1326,6 +1377,12 @@ export function createPlayerControls(
   syncState();
   showControls(true);
 
+  endTimeTimer = setInterval(() => {
+    if (!destroyed && container.classList.contains("is-controls-visible")) {
+      syncEndTimeVisual();
+    }
+  }, 15_000);
+
   return {
     syncState,
     syncLang,
@@ -1339,6 +1396,10 @@ export function createPlayerControls(
       if (destroyed) return;
       destroyed = true;
       clearControlsTimer();
+      if (endTimeTimer) {
+        clearInterval(endTimeTimer);
+        endTimeTimer = null;
+      }
       if (singleClickTimer) {
         clearTimeout(singleClickTimer);
         singleClickTimer = null;

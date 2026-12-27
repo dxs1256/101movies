@@ -3242,6 +3242,8 @@ svg {
 .pctrl-center-play[hidden],
 .pctrl-menu[hidden],
 .pctrl-btn[hidden],
+.pctrl-time-end-dot[hidden],
+.pctrl-time-ends[hidden],
 .pctrl-progress-tooltip[hidden],
 .pctrl-progress-thumb-wrap[hidden],
 .pctrl-progress-thumb-spinner[hidden],
@@ -3671,8 +3673,21 @@ svg {
 }
 
 .pctrl-time-sep,
-.pctrl-time-dur {
+.pctrl-time-dur,
+.pctrl-time-end-dot,
+.pctrl-time-ends {
   color: rgba(255, 255, 255, 0.58);
+}
+
+.pctrl-time-end-dot {
+  margin: 0 2px;
+}
+
+@media (max-width: 599px) {
+  .pctrl-time-end-dot,
+  .pctrl-time-ends {
+    display: none;
+  }
 }
 
 @media (min-width: 640px) {
@@ -6579,7 +6594,7 @@ html.ios-standalone .modal-backdrop {
     margin-left: 6px;
   }
 
-  .pctrl-time > * + * {
+  .pctrl-time > :not([hidden]) ~ :not([hidden]) {
     margin-left: 4px;
   }
 
