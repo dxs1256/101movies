@@ -1,0 +1,8 @@
+{
+  "versionCode": 10001,
+  "versionName": "1.0.1",
+  "url": "https://101movies-8df.pages.dev/downloads/101movies-tv.apk",
+  "fallbackUrl": "https://github.com/dxs1256/101movies/releases/latest/download/101movies-tv.apk",
+  "noteZh": "新增应用内一键检查更新，后续升级无需手动找包。",
+  "noteEn": "Added one-click in-app update checker and installer."
+}

@@ -2,16 +2,22 @@ package org.situ.movies101tv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -44,9 +50,14 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.KeyStore;
@@ -62,6 +73,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
+import org.json.JSONObject;
 
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
@@ -81,12 +94,48 @@ public class MainActivity extends Activity {
             "101movies-8df.pages.dev"
     ));
 
+    private static final String UPDATE_MANIFEST_URL = "https://101movies-8df.pages.dev/downloads/tv-version.json";
+    private static final String UPDATE_MANIFEST_FALLBACK_URL = "https://101movies-8df.pages.dev/downloads/tv-version.json";
+    private static final String PREFS_UPDATE = "tv_update_prefs";
+    private static final String KEY_SKIPPED_VERSION = "skipped_version_code";
+    private static final int REQ_UNKNOWN_APP_SOURCES = 1001;
+    private static final long UPDATE_CHECK_DELAY_MS = 2500L;
+    private static final int MAX_APK_BYTES = 10 * 1024 * 1024;
+    private static final int MIN_APK_BYTES = 10 * 1024;
+
+    private static final Set<String> ALLOWED_UPDATE_HOSTS = new HashSet<>(Arrays.asList(
+            "101movies-8df.pages.dev",
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+            "github-releases.githubusercontent.com"
+    ));
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
     private FrameLayout rootLayout;
     private WebView webView;
     private FrameLayout fullscreenContainer;
     private LinearLayout errorOverlay;
     private TextView errorDetailView;
     private Button retryButton;
+
+    private FrameLayout updateOverlay;
+    private TextView updateTitleView;
+    private TextView updateNoteView;
+    private TextView updateStatusView;
+    private Button updateNowButton;
+    private Button updateLaterButton;
+    private Button updateSkipButton;
+
+    private int pendingUpdateVersionCode = -1;
+    private String pendingUpdateUrl = "";
+    private String pendingUpdateFallbackUrl = "";
+    private File pendingInstallApkFile;
+    private boolean updateCheckScheduled = false;
+    private boolean updateDownloading = false;
+    private volatile int updateDownloadGen = 0;
+    private boolean awaitingUnknownSourcesResult = false;
 
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
@@ -118,6 +167,7 @@ public class MainActivity extends Activity {
         fullscreenContainer.setVisibility(View.GONE);
 
         errorOverlay = buildErrorOverlay();
+        updateOverlay = buildUpdateOverlay();
 
         FrameLayout.LayoutParams matchParent = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -126,6 +176,7 @@ public class MainActivity extends Activity {
         rootLayout.addView(webView, matchParent);
         rootLayout.addView(fullscreenContainer, matchParent);
         rootLayout.addView(errorOverlay, matchParent);
+        rootLayout.addView(updateOverlay, matchParent);
         setContentView(rootLayout);
 
         applyImmersiveMode();
@@ -140,6 +191,9 @@ public class MainActivity extends Activity {
         } else {
             loadTargetUrl(resolveLaunchUrl(getIntent()));
         }
+
+        cleanupStaleUpdateFilesAsync();
+        scheduleUpdateCheck();
     }
 
     @Override
@@ -593,6 +647,10 @@ public class MainActivity extends Activity {
     }
 
     private void handleTvBack() {
+        if (updateOverlay != null && updateOverlay.getVisibility() == View.VISIBLE) {
+            cancelUpdateDownloadAndDismiss();
+            return;
+        }
         if (customView != null) {
             exitCustomFullscreen();
             return;
@@ -775,6 +833,7 @@ public class MainActivity extends Activity {
             webView.onResume();
             webView.resumeTimers();
         }
+        handlePendingUnknownSourcesReturn();
     }
 
     @Override
@@ -1105,5 +1164,803 @@ public class MainActivity extends Activity {
                 || "user-agent".equalsIgnoreCase(name)
                 || "if-none-match".equalsIgnoreCase(name)
                 || "if-modified-since".equalsIgnoreCase(name);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_UNKNOWN_APP_SOURCES) {
+            handlePendingUnknownSourcesReturn();
+        }
+    }
+
+    private boolean isActivityAlive() {
+        return !isFinishing() && !isDestroyed();
+    }
+
+    private FrameLayout buildUpdateOverlay() {
+        boolean zh = isZhLocale();
+
+        FrameLayout scrim = new FrameLayout(this);
+        scrim.setBackgroundColor(Color.parseColor("#CC000000"));
+        scrim.setClickable(true);
+        scrim.setFocusable(false);
+        scrim.setVisibility(View.GONE);
+        scrim.setPadding(dp(32), dp(24), dp(32), dp(24));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(36), dp(28), dp(36), dp(26));
+
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setShape(GradientDrawable.RECTANGLE);
+        cardBg.setColor(Color.parseColor("#141414"));
+        cardBg.setCornerRadius(dp(16));
+        cardBg.setStroke(dp(1), Color.parseColor("#26FFFFFF"));
+        card.setBackground(cardBg);
+
+        updateTitleView = new TextView(this);
+        updateTitleView.setText(zh ? "发现新版本" : "Update Available");
+        updateTitleView.setTextColor(Color.WHITE);
+        updateTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        updateTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+        updateTitleView.setGravity(Gravity.CENTER);
+
+        updateNoteView = new TextView(this);
+        updateNoteView.setTextColor(Color.parseColor("#CCCCCC"));
+        updateNoteView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        updateNoteView.setGravity(Gravity.CENTER);
+        updateNoteView.setLineSpacing(dp(2), 1.0f);
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        noteLp.topMargin = dp(12);
+        updateNoteView.setLayoutParams(noteLp);
+
+        updateStatusView = new TextView(this);
+        updateStatusView.setTextColor(Color.parseColor("#999999"));
+        updateStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        updateStatusView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        statusLp.topMargin = dp(10);
+        statusLp.bottomMargin = dp(22);
+        updateStatusView.setLayoutParams(statusLp);
+
+        LinearLayout buttonRow = new LinearLayout(this);
+        buttonRow.setOrientation(LinearLayout.HORIZONTAL);
+        buttonRow.setGravity(Gravity.CENTER);
+
+        updateNowButton = createTvButton(zh ? "立即更新" : "Update Now");
+        updateNowButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startUpdateDownload();
+            }
+        });
+
+        updateLaterButton = createTvButton(zh ? "稍后" : "Later");
+        LinearLayout.LayoutParams laterLp = (LinearLayout.LayoutParams) updateLaterButton.getLayoutParams();
+        laterLp.leftMargin = dp(14);
+        updateLaterButton.setLayoutParams(laterLp);
+        updateLaterButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancelUpdateDownloadAndDismiss();
+            }
+        });
+
+        updateSkipButton = createTvButton(zh ? "忽略此版本" : "Skip");
+        LinearLayout.LayoutParams skipLp = (LinearLayout.LayoutParams) updateSkipButton.getLayoutParams();
+        skipLp.leftMargin = dp(14);
+        updateSkipButton.setLayoutParams(skipLp);
+        updateSkipButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (updateDownloading) {
+                    return;
+                }
+                if (pendingUpdateVersionCode > 0) {
+                    getSharedPreferences(PREFS_UPDATE, MODE_PRIVATE)
+                            .edit()
+                            .putInt(KEY_SKIPPED_VERSION, pendingUpdateVersionCode)
+                            .apply();
+                }
+                setUpdateOverlayVisible(false);
+            }
+        });
+
+        buttonRow.addView(updateNowButton);
+        buttonRow.addView(updateLaterButton);
+        buttonRow.addView(updateSkipButton);
+
+        card.addView(updateTitleView);
+        card.addView(updateNoteView);
+        card.addView(updateStatusView);
+        card.addView(buttonRow);
+
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                dp(560),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cardLp.gravity = Gravity.CENTER;
+        scrim.addView(card, cardLp);
+        return scrim;
+    }
+
+    private void setUpdateOverlayVisible(boolean visible) {
+        if (updateOverlay != null) {
+            updateOverlay.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        if (visible) {
+            if (webView != null) {
+                webView.setFocusable(false);
+                webView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            }
+            if (updateNowButton != null) {
+                updateNowButton.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isActivityAlive() && updateOverlay != null
+                                && updateOverlay.getVisibility() == View.VISIBLE
+                                && updateNowButton.isEnabled()) {
+                            updateNowButton.requestFocus();
+                        }
+                    }
+                });
+            }
+        } else {
+            if (errorOverlay != null && errorOverlay.getVisibility() == View.VISIBLE) {
+                if (retryButton != null) {
+                    retryButton.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isActivityAlive() && errorOverlay.getVisibility() == View.VISIBLE) {
+                                retryButton.requestFocus();
+                            }
+                        }
+                    });
+                }
+            } else if (webView != null && customView == null) {
+                webView.setFocusable(true);
+                webView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                webView.requestFocus();
+            }
+        }
+    }
+
+    private void cancelUpdateDownloadAndDismiss() {
+        updateDownloadGen++;
+        updateDownloading = false;
+        awaitingUnknownSourcesResult = false;
+        pendingInstallApkFile = null;
+        resetUpdateButtonsState(false);
+        setUpdateOverlayVisible(false);
+    }
+
+    private void resetUpdateButtonsState(boolean downloading) {
+        boolean zh = isZhLocale();
+        if (updateNowButton != null) {
+            updateNowButton.setEnabled(!downloading);
+            updateNowButton.setAlpha(downloading ? 0.45f : 1.0f);
+        }
+        if (updateSkipButton != null) {
+            updateSkipButton.setEnabled(!downloading);
+            updateSkipButton.setAlpha(downloading ? 0.45f : 1.0f);
+        }
+        if (updateLaterButton != null) {
+            updateLaterButton.setText(downloading
+                    ? (zh ? "取消" : "Cancel")
+                    : (zh ? "稍后" : "Later"));
+        }
+    }
+
+    private void scheduleUpdateCheck() {
+        if (updateCheckScheduled) {
+            return;
+        }
+        updateCheckScheduled = true;
+        mainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (isActivityAlive()) {
+                    checkForAppUpdate();
+                }
+            }
+        }, UPDATE_CHECK_DELAY_MS);
+    }
+
+    private void cleanupStaleUpdateFilesAsync() {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    deleteUpdateDirContents(new File(getCacheDir(), "update"));
+                } catch (Exception ignored) {}
+                try {
+                    File extCache = getExternalCacheDir();
+                    if (extCache != null) {
+                        deleteUpdateDirContents(new File(extCache, "update"));
+                    }
+                } catch (Exception ignored) {}
+            }
+        }, "tv-update-cleanup");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void deleteUpdateDirContents(File dir) {
+        if (dir == null || !dir.isDirectory()) {
+            return;
+        }
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File f : files) {
+            if (f != null && f.isFile()) {
+                try {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private int getInstalledVersionCode() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info != null ? info.versionCode : 0;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private String getInstalledVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info != null && info.versionName != null ? info.versionName : "";
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private boolean isAllowedUpdateUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                return false;
+            }
+            String host = uri.getHost();
+            return host != null && ALLOWED_UPDATE_HOSTS.contains(host.toLowerCase(Locale.ROOT));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private HttpURLConnection openValidatedUpdateConnection(String initialUrl, int connectTimeoutMs, int readTimeoutMs) throws IOException {
+        String current = initialUrl != null ? initialUrl.trim() : "";
+        for (int hop = 0; hop <= 5; hop++) {
+            if (!isAllowedUpdateUrl(current)) {
+                throw new IOException("Disallowed update URL");
+            }
+            URL url = new URL(current);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            if (conn instanceof HttpsURLConnection && legacySslSocketFactory != null) {
+                ((HttpsURLConnection) conn).setSSLSocketFactory(legacySslSocketFactory);
+            }
+            conn.setRequestMethod("GET");
+            conn.setUseCaches(false);
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setRequestProperty("Cache-Control", "no-cache");
+            conn.setRequestProperty("User-Agent", "101MoviesTV/" + getInstalledVersionName());
+
+            int status = conn.getResponseCode();
+            if (status == HttpURLConnection.HTTP_MOVED_PERM
+                    || status == HttpURLConnection.HTTP_MOVED_TEMP
+                    || status == HttpURLConnection.HTTP_SEE_OTHER
+                    || status == 307
+                    || status == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null || location.trim().isEmpty() || hop == 5) {
+                    throw new IOException("Invalid redirect");
+                }
+                URL resolved = new URL(url, location.trim());
+                current = resolved.toString();
+                continue;
+            }
+            if (status != HttpURLConnection.HTTP_OK) {
+                conn.disconnect();
+                throw new IOException("HTTP " + status);
+            }
+            return conn;
+        }
+        throw new IOException("Too many redirects");
+    }
+
+    private String fetchUpdateManifestJson(String url) {
+        HttpURLConnection conn = null;
+        InputStream in = null;
+        try {
+            conn = openValidatedUpdateConnection(url, 6000, 6000);
+            in = conn.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > 64 * 1024) {
+                    return null;
+                }
+                out.write(buf, 0, n);
+            }
+            return out.toString("UTF-8");
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {}
+            }
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void checkForAppUpdate() {
+        final int installedCode = getInstalledVersionCode();
+        final int skippedCode = getSharedPreferences(PREFS_UPDATE, MODE_PRIVATE)
+                .getInt(KEY_SKIPPED_VERSION, -1);
+
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String body = fetchUpdateManifestJson(UPDATE_MANIFEST_URL);
+                if (body == null) {
+                    body = fetchUpdateManifestJson(UPDATE_MANIFEST_FALLBACK_URL);
+                }
+                if (body == null) {
+                    return;
+                }
+                try {
+                    JSONObject json = new JSONObject(body);
+                    final int remoteCode = json.optInt("versionCode", 0);
+                    if (remoteCode <= installedCode || remoteCode == skippedCode) {
+                        return;
+                    }
+                    final String remoteName = json.optString("versionName", String.valueOf(remoteCode)).trim();
+                    String primaryUrl = json.optString("url", "").trim();
+                    String fallbackUrl = json.optString("fallbackUrl", "").trim();
+                    if (!isAllowedUpdateUrl(primaryUrl)) {
+                        primaryUrl = "";
+                    }
+                    if (!isAllowedUpdateUrl(fallbackUrl)) {
+                        fallbackUrl = "";
+                    }
+                    if (primaryUrl.isEmpty() && fallbackUrl.isEmpty()) {
+                        return;
+                    }
+                    final String chosenPrimary = primaryUrl.isEmpty() ? fallbackUrl : primaryUrl;
+                    final String chosenFallback = primaryUrl.isEmpty() || fallbackUrl.equals(primaryUrl) ? "" : fallbackUrl;
+                    final String noteZh = json.optString("noteZh", "").trim();
+                    final String noteEn = json.optString("noteEn", "").trim();
+
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isActivityAlive() || customView != null) {
+                                return;
+                            }
+                            showUpdateOverlay(remoteCode, remoteName, chosenPrimary, chosenFallback, noteZh, noteEn);
+                        }
+                    });
+                } catch (Exception ignored) {
+                    // Fail silently on malformed manifest
+                }
+            }
+        }, "tv-update-check");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void showUpdateOverlay(int versionCode, String versionName, String url, String fallbackUrl, String noteZh, String noteEn) {
+        boolean zh = isZhLocale();
+        pendingUpdateVersionCode = versionCode;
+        pendingUpdateUrl = url;
+        pendingUpdateFallbackUrl = fallbackUrl;
+        updateDownloading = false;
+        updateDownloadGen++;
+
+        String displayVer = versionName.startsWith("v") ? versionName : ("v" + versionName);
+        updateTitleView.setText(zh
+                ? ("发现新版本 " + displayVer)
+                : ("Update Available " + displayVer));
+
+        String note = zh ? (!noteZh.isEmpty() ? noteZh : noteEn) : (!noteEn.isEmpty() ? noteEn : noteZh);
+        if (note.isEmpty()) {
+            updateNoteView.setVisibility(View.GONE);
+        } else {
+            updateNoteView.setText(note);
+            updateNoteView.setVisibility(View.VISIBLE);
+        }
+
+        String currentVer = getInstalledVersionName();
+        if (!currentVer.isEmpty()) {
+            String curDisplay = currentVer.startsWith("v") ? currentVer : ("v" + currentVer);
+            updateStatusView.setText(zh
+                    ? ("当前版本 " + curDisplay)
+                    : ("Installed: " + curDisplay));
+        } else {
+            updateStatusView.setText("");
+        }
+
+        resetUpdateButtonsState(false);
+        setUpdateOverlayVisible(true);
+    }
+
+    private File resolveUpdateApkTarget() {
+        File target;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            target = ApkUpdateProvider.getInternalApkFile(this);
+        } else {
+            File extCache = getExternalCacheDir();
+            if (extCache != null) {
+                target = new File(new File(extCache, "update"), "101movies-tv-update.apk");
+            } else {
+                target = ApkUpdateProvider.getInternalApkFile(this);
+            }
+        }
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            parent.mkdirs();
+        }
+        return target;
+    }
+
+    private boolean isValidZipHeader(File file) {
+        if (file == null || !file.isFile()) {
+            return false;
+        }
+        FileInputStream fis = null;
+        try {
+            fis = new FileInputStream(file);
+            byte[] header = new byte[4];
+            int read = fis.read(header);
+            return read == 4
+                    && (header[0] & 0xFF) == 0x50
+                    && (header[1] & 0xFF) == 0x4B
+                    && (header[2] & 0xFF) == 0x03
+                    && (header[3] & 0xFF) == 0x04;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (fis != null) {
+                try {
+                    fis.close();
+                } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    private boolean verifyDownloadedApk(File apkFile) {
+        if (apkFile == null || !apkFile.isFile()) {
+            return false;
+        }
+        long len = apkFile.length();
+        if (len < MIN_APK_BYTES || len > MAX_APK_BYTES) {
+            return false;
+        }
+        if (!isValidZipHeader(apkFile)) {
+            return false;
+        }
+        try {
+            PackageInfo pkg = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
+            if (pkg == null || !getPackageName().equals(pkg.packageName)) {
+                return false;
+            }
+            return pkg.versionCode > getInstalledVersionCode();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void startUpdateDownload() {
+        if (updateDownloading || pendingUpdateUrl == null || pendingUpdateUrl.isEmpty()) {
+            return;
+        }
+        final boolean zh = isZhLocale();
+        final int myGen = ++updateDownloadGen;
+        updateDownloading = true;
+        resetUpdateButtonsState(true);
+        updateStatusView.setText(zh ? "正在准备下载..." : "Preparing download...");
+        if (updateLaterButton != null) {
+            updateLaterButton.requestFocus();
+        }
+
+        final String primaryUrl = pendingUpdateUrl;
+        final String fallbackUrl = pendingUpdateFallbackUrl;
+
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File targetApk = resolveUpdateApkTarget();
+                File tmpFile = new File(targetApk.getParentFile(), targetApk.getName() + ".tmp." + myGen);
+                String[] urls = (fallbackUrl != null && !fallbackUrl.isEmpty())
+                        ? new String[]{primaryUrl, fallbackUrl}
+                        : new String[]{primaryUrl};
+
+                boolean success = false;
+                for (String candidate : urls) {
+                    if (updateDownloadGen != myGen) {
+                        break;
+                    }
+                    if (downloadApkToFile(candidate, tmpFile, myGen, zh)) {
+                        success = true;
+                        break;
+                    }
+                    if (tmpFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        tmpFile.delete();
+                    }
+                }
+
+                if (updateDownloadGen != myGen) {
+                    if (tmpFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        tmpFile.delete();
+                    }
+                    return;
+                }
+
+                if (!success) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isActivityAlive() || updateDownloadGen != myGen) return;
+                            updateDownloading = false;
+                            resetUpdateButtonsState(false);
+                            updateStatusView.setText(zh
+                                    ? "下载失败，请检查网络后重试。"
+                                    : "Download failed. Please retry.");
+                            if (updateNowButton != null) {
+                                updateNowButton.requestFocus();
+                            }
+                        }
+                    });
+                    return;
+                }
+
+                if (targetApk.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    targetApk.delete();
+                }
+                boolean renamed = tmpFile.renameTo(targetApk);
+                if (!renamed || !verifyDownloadedApk(targetApk)) {
+                    if (tmpFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        tmpFile.delete();
+                    }
+                    if (targetApk.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        targetApk.delete();
+                    }
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isActivityAlive() || updateDownloadGen != myGen) return;
+                            updateDownloading = false;
+                            resetUpdateButtonsState(false);
+                            updateStatusView.setText(zh
+                                    ? "安装包校验失败，请重试。"
+                                    : "APK verification failed. Please retry.");
+                            if (updateNowButton != null) {
+                                updateNowButton.requestFocus();
+                            }
+                        }
+                    });
+                    return;
+                }
+
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                    File parent = targetApk.getParentFile();
+                    if (parent != null && parent.getAbsolutePath().startsWith(getCacheDir().getAbsolutePath())) {
+                        //noinspection ResultOfMethodCallIgnored
+                        parent.setExecutable(true, false);
+                        //noinspection ResultOfMethodCallIgnored
+                        parent.setReadable(true, false);
+                        //noinspection ResultOfMethodCallIgnored
+                        targetApk.setReadable(true, false);
+                    }
+                }
+
+                final File verifiedApk = targetApk;
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isActivityAlive() || updateDownloadGen != myGen) return;
+                        updateDownloading = false;
+                        resetUpdateButtonsState(false);
+                        updateStatusView.setText(zh ? "下载完成，正在打开安装..." : "Download complete. Launching installer...");
+                        proceedToInstallApk(verifiedApk);
+                    }
+                });
+            }
+        }, "tv-update-download");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private boolean downloadApkToFile(String url, File destFile, final int myGen, final boolean zh) {
+        HttpURLConnection conn = null;
+        InputStream in = null;
+        OutputStream out = null;
+        try {
+            conn = openValidatedUpdateConnection(url, 10000, 20000);
+            final long contentLength = conn.getContentLength();
+            if (contentLength > MAX_APK_BYTES) {
+                return false;
+            }
+            in = conn.getInputStream();
+            out = new FileOutputStream(destFile);
+            byte[] buf = new byte[8192];
+            long total = 0L;
+            int lastPercent = -1;
+            long lastByteReport = 0L;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (updateDownloadGen != myGen) {
+                    return false;
+                }
+                total += n;
+                if (total > MAX_APK_BYTES) {
+                    return false;
+                }
+                out.write(buf, 0, n);
+
+                if (contentLength > 0) {
+                    final int pct = (int) Math.min(100L, (total * 100L) / contentLength);
+                    if (pct != lastPercent) {
+                        lastPercent = pct;
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (isActivityAlive() && updateDownloadGen == myGen && updateDownloading && updateStatusView != null) {
+                                    updateStatusView.setText(zh
+                                            ? ("正在下载... " + pct + "%")
+                                            : ("Downloading... " + pct + "%"));
+                                }
+                            }
+                        });
+                    }
+                } else if (total - lastByteReport >= 128 * 1024) {
+                    lastByteReport = total;
+                    final long kb = total / 1024L;
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isActivityAlive() && updateDownloadGen == myGen && updateDownloading && updateStatusView != null) {
+                                updateStatusView.setText(zh
+                                        ? ("正在下载... " + kb + " KB")
+                                        : ("Downloading... " + kb + " KB"));
+                            }
+                        }
+                    });
+                }
+            }
+            out.flush();
+            return total >= MIN_APK_BYTES;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (IOException ignored) {}
+            }
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {}
+            }
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void proceedToInstallApk(File apkFile) {
+        if (apkFile == null || !apkFile.isFile()) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            boolean zh = isZhLocale();
+            pendingInstallApkFile = apkFile;
+            awaitingUnknownSourcesResult = true;
+            updateStatusView.setText(zh
+                    ? "请先允许此应用安装未知来源应用，授权后将自动继续。"
+                    : "Please allow installing unknown apps to continue.");
+            try {
+                Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                );
+                startActivityForResult(settingsIntent, REQ_UNKNOWN_APP_SOURCES);
+            } catch (ActivityNotFoundException e) {
+                awaitingUnknownSourcesResult = false;
+                pendingInstallApkFile = null;
+                updateStatusView.setText(zh
+                        ? "无法打开安装权限设置，请在系统设置中允许安装。"
+                        : "Unable to open install permission settings.");
+            }
+            return;
+        }
+        launchApkInstaller(apkFile);
+    }
+
+    private void handlePendingUnknownSourcesReturn() {
+        if (!awaitingUnknownSourcesResult) {
+            return;
+        }
+        File apkFile = pendingInstallApkFile;
+        awaitingUnknownSourcesResult = false;
+        pendingInstallApkFile = null;
+        if (apkFile == null || !apkFile.isFile()) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && getPackageManager().canRequestPackageInstalls()) {
+            launchApkInstaller(apkFile);
+        } else {
+            boolean zh = isZhLocale();
+            if (updateStatusView != null) {
+                updateStatusView.setText(zh
+                        ? "未获得安装权限，请重试。"
+                        : "Install permission not granted. Please retry.");
+            }
+            if (updateNowButton != null) {
+                updateNowButton.requestFocus();
+            }
+        }
+    }
+
+    private void launchApkInstaller(File apkFile) {
+        boolean zh = isZhLocale();
+        try {
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            Uri uri;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                uri = ApkUpdateProvider.UPDATE_URI;
+                installIntent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            } else {
+                uri = Uri.fromFile(apkFile);
+                installIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            installIntent.setDataAndType(uri, "application/vnd.android.package-archive");
+            startActivity(installIntent);
+            pendingInstallApkFile = null;
+        } catch (Exception e) {
+            if (updateStatusView != null) {
+                updateStatusView.setText(zh
+                        ? "无法启动系统安装器，请前往浏览器下载安装。"
+                        : "Unable to launch package installer.");
+            }
+        }
     }
 }
