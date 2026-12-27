@@ -33,12 +33,29 @@ import {
 } from "../types";
 import {
   escapeHtml,
+  getTmdbImageOrigin,
   isInWatchLater,
+  isLegacyAndroidCertEnvironment,
+  markPreferHttpTmdbImages,
+  safePlay,
   safeSessionGet,
   toggleWatchLater,
 } from "../utils";
 import { flushHistoryProgressSync, queueHistoryProgressSync } from "../sync";
 import type { ViewCleanup } from "./Home";
+
+function findDirectChildByClass(
+  parent: HTMLElement,
+  className: string
+): HTMLElement | null {
+  for (let i = 0; i < parent.children.length; i++) {
+    const child = parent.children[i] as HTMLElement;
+    if (child.classList && child.classList.contains(className)) {
+      return child;
+    }
+  }
+  return null;
+}
 
 // VOD search APIs responding >= 2500ms indicate high latency; PHP search APIs under 2.5s often still deliver fast CDN segments
 const HIGH_PING_THRESHOLD_MS = 2500;
@@ -639,13 +656,33 @@ export function mount(
 
       if (posterPath) {
         let errorStage = 0;
+        let tmdbOrigin = getTmdbImageOrigin();
+        let retriedHttp = tmdbOrigin.indexOf("http://") === 0;
         img.sizes = "110px";
-        img.srcset = `https://image.tmdb.org/t/p/w342${posterPath} 342w, https://image.tmdb.org/t/p/w500${posterPath} 500w`;
-        img.src = `https://image.tmdb.org/t/p/w342${posterPath}`;
+        img.srcset = `${tmdbOrigin}/t/p/w342${posterPath} 342w, ${tmdbOrigin}/t/p/w500${posterPath} 500w`;
+        img.src = `${tmdbOrigin}/t/p/w342${posterPath}`;
+        img.addEventListener(
+          "load",
+          () => {
+            if (retriedHttp) {
+              markPreferHttpTmdbImages();
+            }
+          },
+          { signal }
+        );
         img.addEventListener(
           "error",
           () => {
             if (signal.aborted || !img.isConnected) return;
+            if (!retriedHttp && isLegacyAndroidCertEnvironment()) {
+              retriedHttp = true;
+              tmdbOrigin = "http://image.tmdb.org";
+              clearNowPlayingPosterRetry();
+              img.removeAttribute("srcset");
+              img.removeAttribute("sizes");
+              img.src = `${tmdbOrigin}/t/p/w342${posterPath}`;
+              return;
+            }
             if (errorStage === 0) {
               errorStage = 1;
               clearNowPlayingPosterRetry();
@@ -654,7 +691,7 @@ export function mount(
                 if (signal.aborted || !img.isConnected) return;
                 img.removeAttribute("srcset");
                 img.removeAttribute("sizes");
-                img.src = `https://image.tmdb.org/t/p/w342${posterPath}`;
+                img.src = `${tmdbOrigin}/t/p/w342${posterPath}`;
               }, 400);
               return;
             }
@@ -662,7 +699,7 @@ export function mount(
               errorStage = 2;
               img.removeAttribute("srcset");
               img.removeAttribute("sizes");
-              img.src = `https://image.tmdb.org/t/p/w500${backdropPath}`;
+              img.src = `${tmdbOrigin}/t/p/w500${backdropPath}`;
               return;
             }
             clearNowPlayingPosterRetry();
@@ -672,11 +709,28 @@ export function mount(
           { signal }
         );
       } else if (backdropPath) {
-        img.src = `https://image.tmdb.org/t/p/w500${backdropPath}`;
+        let tmdbOrigin = getTmdbImageOrigin();
+        let retriedHttp = tmdbOrigin.indexOf("http://") === 0;
+        img.src = `${tmdbOrigin}/t/p/w500${backdropPath}`;
+        img.addEventListener(
+          "load",
+          () => {
+            if (retriedHttp) {
+              markPreferHttpTmdbImages();
+            }
+          },
+          { signal }
+        );
         img.addEventListener(
           "error",
           () => {
             if (signal.aborted || !img.isConnected) return;
+            if (!retriedHttp && isLegacyAndroidCertEnvironment()) {
+              retriedHttp = true;
+              tmdbOrigin = "http://image.tmdb.org";
+              img.src = `${tmdbOrigin}/t/p/w500${backdropPath}`;
+              return;
+            }
             img.remove();
             renderPopoverPosterFallback();
           },
@@ -844,10 +898,29 @@ export function mount(
         img.referrerPolicy = "no-referrer";
         img.decoding = "async";
         let triedBackdrop = false;
+        let tmdbOrigin = getTmdbImageOrigin();
+        let retriedHttp = tmdbOrigin.indexOf("http://") === 0;
+        img.addEventListener(
+          "load",
+          () => {
+            if (retriedHttp) {
+              markPreferHttpTmdbImages();
+            }
+          },
+          { signal }
+        );
         img.addEventListener(
           "error",
           () => {
             if (signal.aborted || gen !== nowPlayingCoverGen) return;
+            if (!retriedHttp && isLegacyAndroidCertEnvironment()) {
+              retriedHttp = true;
+              tmdbOrigin = "http://image.tmdb.org";
+              img.src = triedBackdrop && details?.backdrop_path
+                ? `${tmdbOrigin}/t/p/w300${details.backdrop_path}`
+                : `${tmdbOrigin}/t/p/w185${primaryPath}`;
+              return;
+            }
             if (
               !triedBackdrop &&
               details?.poster_path &&
@@ -855,7 +928,7 @@ export function mount(
               primaryPath === details.poster_path
             ) {
               triedBackdrop = true;
-              img.src = `https://image.tmdb.org/t/p/w300${details.backdrop_path}`;
+              img.src = `${tmdbOrigin}/t/p/w300${details.backdrop_path}`;
               return;
             }
             img.remove();
@@ -863,7 +936,7 @@ export function mount(
           },
           { signal }
         );
-        img.src = `https://image.tmdb.org/t/p/w185${primaryPath}`;
+        img.src = `${tmdbOrigin}/t/p/w185${primaryPath}`;
         nowPlayingCoverEl.replaceChildren(img);
       } else {
         renderCoverFallback();
@@ -2387,9 +2460,7 @@ export function mount(
         currentPlayedUrl = "";
       }
       renderedHeroKey = "";
-      const existingWrap = stageEl.querySelector<HTMLElement>(
-        ":scope > .player-video-wrap"
-      );
+      const existingWrap = findDirectChildByClass(stageEl, "player-video-wrap");
       const videoWrap = existingWrap || document.createElement("div");
       if (!existingWrap) {
         videoWrap.className = "player-video-wrap";
@@ -2471,9 +2542,7 @@ export function mount(
       renderedHeroKey = "";
       currentPlayedUrl = nextPlayedKey;
 
-      const existingWrap = stageEl.querySelector<HTMLElement>(
-        ":scope > .player-video-wrap"
-      );
+      const existingWrap = findDirectChildByClass(stageEl, "player-video-wrap");
       const videoWrap = existingWrap || document.createElement("div");
       if (!existingWrap) {
         videoWrap.className = "player-video-wrap";
@@ -2589,8 +2658,9 @@ export function mount(
     // w1280 softens on 2K/4K/portrait displays). Only the 42px blurred fallback uses w342.
     const hasWideBackdrop = Boolean(details.backdrop_path);
     const backdropPath = details.backdrop_path || details.poster_path;
+    const initialBackdropOrigin = getTmdbImageOrigin();
     const backdropUrl = backdropPath
-      ? `https://image.tmdb.org/t/p/original${backdropPath}`
+      ? `${initialBackdropOrigin}/t/p/original${backdropPath}`
       : "";
     const imdbId = details.imdb_id || details.external_ids?.imdb_id || "";
     const metaHtml = buildMetaRowHtml(details);
@@ -2688,7 +2758,7 @@ export function mount(
       let ambientImg: HTMLImageElement | null = null;
       if (!hasWideBackdrop) {
         ambientImg = document.createElement("img");
-        ambientImg.src = `https://image.tmdb.org/t/p/w342${backdropPath}`;
+        ambientImg.src = `${initialBackdropOrigin}/t/p/w342${backdropPath}`;
         ambientImg.alt = "";
         ambientImg.setAttribute("aria-hidden", "true");
         ambientImg.referrerPolicy = "no-referrer";
@@ -2712,6 +2782,7 @@ export function mount(
         .filter(Boolean)
         .join(" ");
 
+      let retriedHttpBackdrop = initialBackdropOrigin.indexOf("http://") === 0;
       const markLoaded = () => {
         backdropLoaded = true;
         img.classList.add("is-loaded");
@@ -2719,8 +2790,31 @@ export function mount(
         pulseBg?.remove();
         pulseBg = null;
       };
-      img.addEventListener("load", markLoaded, { signal, once: true });
-      img.addEventListener("error", markLoaded, { signal, once: true });
+      img.addEventListener(
+        "load",
+        () => {
+          if (retriedHttpBackdrop) {
+            markPreferHttpTmdbImages();
+          }
+          markLoaded();
+        },
+        { signal }
+      );
+      img.addEventListener(
+        "error",
+        () => {
+          if (!retriedHttpBackdrop && isLegacyAndroidCertEnvironment() && backdropPath) {
+            retriedHttpBackdrop = true;
+            if (ambientImg) {
+              ambientImg.src = `http://image.tmdb.org/t/p/w342${backdropPath}`;
+            }
+            img.src = `http://image.tmdb.org/t/p/original${backdropPath}`;
+            return;
+          }
+          markLoaded();
+        },
+        { signal }
+      );
       img.src = backdropUrl;
       if (img.complete && img.naturalWidth > 0) {
         markLoaded();

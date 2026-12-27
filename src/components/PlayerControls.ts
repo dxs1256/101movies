@@ -1,5 +1,6 @@
 import { onLangChange, t } from "../i18n";
 import { icons } from "../icons";
+import { safePlay } from "../utils";
 import type { SeekPreviewState } from "./SeekPreview";
 
 export interface PlayerControlsOptions {
@@ -624,7 +625,7 @@ export function createPlayerControls(
 
   const togglePlay = () => {
     if (video.paused || video.ended) {
-      video.play().catch(() => {});
+      safePlay(video);
     } else {
       video.pause();
     }
@@ -699,7 +700,7 @@ export function createPlayerControls(
         if (menuOpen) closeMenu();
         return;
       }
-      video.play().catch(() => {});
+      safePlay(video);
       if (e.detail > 0) centerPlayBtn.blur();
       showControls(true);
     },

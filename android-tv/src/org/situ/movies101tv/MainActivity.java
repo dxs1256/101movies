@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
@@ -22,11 +23,15 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -38,10 +43,32 @@ import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 public class MainActivity extends Activity {
 
@@ -67,6 +94,7 @@ public class MainActivity extends Activity {
     private String lastAttemptedUrl = HOME_URL;
     private long lastBackPressMs = 0L;
     private OnBackInvokedCallback backInvokedCallback;
+    private SSLSocketFactory legacySslSocketFactory;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -101,6 +129,9 @@ public class MainActivity extends Activity {
         setContentView(rootLayout);
 
         applyImmersiveMode();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            legacySslSocketFactory = createLegacySslSocketFactory();
+        }
         configureWebView();
         registerApi33BackHandler();
 
@@ -278,6 +309,79 @@ public class MainActivity extends Activity {
                     if ("net::ERR_ABORTED".equals(description)) return;
                     showErrorOverlay(description);
                 }
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                if (handler != null) {
+                    handler.cancel();
+                }
+                if (error == null) return;
+                String failingUrl = error.getUrl();
+                if (failingUrl == null || failingUrl.isEmpty()) return;
+                boolean isMainFrame = failingUrl.equals(lastAttemptedUrl);
+                if (!isMainFrame) {
+                    try {
+                        isMainFrame = isAllowedInAppUri(Uri.parse(failingUrl));
+                    } catch (Exception ignored) {}
+                }
+                if (isMainFrame) {
+                    showErrorOverlay("SSL " + error.getPrimaryError());
+                }
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (legacySslSocketFactory != null
+                        && Build.VERSION.SDK_INT < Build.VERSION_CODES.N
+                        && request != null
+                        && "GET".equalsIgnoreCase(request.getMethod())) {
+                    Uri uri = request.getUrl();
+                    if (uri != null && "https".equalsIgnoreCase(uri.getScheme()) && !isAllowedInAppUri(uri)) {
+                        WebResourceResponse intercepted = fetchWithLegacyTrust(uri.toString(), request.getRequestHeaders());
+                        if (intercepted != null) {
+                            return intercepted;
+                        }
+                    }
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && view == webView) {
+                    exitCustomFullscreen();
+                    if (webView != null) {
+                        ViewGroup parent = (ViewGroup) webView.getParent();
+                        if (parent != null) {
+                            parent.removeView(webView);
+                        }
+                        try {
+                            webView.setWebViewClient(null);
+                            webView.setWebChromeClient(null);
+                            webView.setDownloadListener(null);
+                            webView.destroy();
+                        } catch (Exception ignored) {}
+                    }
+                    webView = new WebView(MainActivity.this);
+                    webView.setBackgroundColor(Color.BLACK);
+                    webView.setFocusable(true);
+                    webView.setFocusableInTouchMode(true);
+                    webView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+                    rootLayout.addView(
+                            webView,
+                            0,
+                            new FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                    );
+                    configureWebView();
+                    errorOverlay.setVisibility(View.GONE);
+                    loadTargetUrl(lastAttemptedUrl != null && !lastAttemptedUrl.isEmpty() ? lastAttemptedUrl : HOME_URL);
+                    return true;
+                }
+                return super.onRenderProcessGone(view, detail);
             }
         });
     }
@@ -676,6 +780,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (webView != null) {
+            try {
+                webView.evaluateJavascript(
+                        "var vs=document.querySelectorAll('video');for(var i=0;i<vs.length;i++){try{vs[i].pause();}catch(e){}}",
+                        null
+                );
+            } catch (Exception ignored) {}
             webView.onPause();
         }
         super.onPause();
@@ -718,5 +828,282 @@ public class MainActivity extends Activity {
                 value,
                 getResources().getDisplayMetrics()
         ));
+    }
+
+    private SSLSocketFactory createLegacySslSocketFactory() {
+        try {
+            TrustManagerFactory sysTmf = TrustManagerFactory.getInstance(
+                    TrustManagerFactory.getDefaultAlgorithm()
+            );
+            sysTmf.init((KeyStore) null);
+            final X509TrustManager sysTm = findX509TrustManager(sysTmf.getTrustManagers());
+
+            KeyStore extraStore = KeyStore.getInstance(KeyStore.getDefaultType());
+            extraStore.load(null, null);
+            CertificateFactory cf = CertificateFactory.getInstance("X.509");
+            int[] rawResIds = new int[]{
+                    R.raw.isrg_root_x1,
+                    R.raw.certum_trusted_network_ca,
+                    R.raw.certum_trusted_root_ca
+            };
+            String[] aliases = new String[]{
+                    "isrg_root_x1",
+                    "certum_trusted_network_ca",
+                    "certum_trusted_root_ca"
+            };
+            for (int i = 0; i < rawResIds.length; i++) {
+                InputStream in = getResources().openRawResource(rawResIds[i]);
+                try {
+                    Certificate cert = cf.generateCertificate(in);
+                    extraStore.setCertificateEntry(aliases[i], cert);
+                } finally {
+                    try {
+                        in.close();
+                    } catch (IOException ignored) {}
+                }
+            }
+
+            TrustManagerFactory extraTmf = TrustManagerFactory.getInstance(
+                    TrustManagerFactory.getDefaultAlgorithm()
+            );
+            extraTmf.init(extraStore);
+            final X509TrustManager extraTm = findX509TrustManager(extraTmf.getTrustManagers());
+            if (extraTm == null) {
+                return null;
+            }
+
+            X509TrustManager compositeTm = new X509TrustManager() {
+                @Override
+                public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                    if (sysTm != null) {
+                        sysTm.checkClientTrusted(chain, authType);
+                    } else {
+                        extraTm.checkClientTrusted(chain, authType);
+                    }
+                }
+
+                @Override
+                public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                    CertificateException firstErr = null;
+                    if (sysTm != null) {
+                        try {
+                            sysTm.checkServerTrusted(chain, authType);
+                            return;
+                        } catch (CertificateException e) {
+                            firstErr = e;
+                        }
+                    }
+                    try {
+                        extraTm.checkServerTrusted(chain, authType);
+                    } catch (CertificateException e) {
+                        if (firstErr != null) {
+                            throw firstErr;
+                        }
+                        throw e;
+                    }
+                }
+
+                @Override
+                public X509Certificate[] getAcceptedIssuers() {
+                    List<X509Certificate> merged = new ArrayList<>();
+                    if (sysTm != null) {
+                        X509Certificate[] sysIssuers = sysTm.getAcceptedIssuers();
+                        if (sysIssuers != null) {
+                            merged.addAll(Arrays.asList(sysIssuers));
+                        }
+                    }
+                    X509Certificate[] extraIssuers = extraTm.getAcceptedIssuers();
+                    if (extraIssuers != null) {
+                        merged.addAll(Arrays.asList(extraIssuers));
+                    }
+                    return merged.toArray(new X509Certificate[0]);
+                }
+            };
+
+            SSLContext ctx;
+            try {
+                ctx = SSLContext.getInstance("TLSv1.2");
+            } catch (Exception ignored) {
+                ctx = SSLContext.getInstance("TLS");
+            }
+            ctx.init(null, new TrustManager[]{compositeTm}, null);
+            return ctx.getSocketFactory();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private X509TrustManager findX509TrustManager(TrustManager[] managers) {
+        if (managers == null) return null;
+        for (TrustManager tm : managers) {
+            if (tm instanceof X509TrustManager) {
+                return (X509TrustManager) tm;
+            }
+        }
+        return null;
+    }
+
+    private WebResourceResponse fetchWithLegacyTrust(String initialUrl, Map<String, String> reqHeaders) {
+        HttpURLConnection conn = null;
+        try {
+            URL currentUrl = new URL(initialUrl);
+            int statusCode = -1;
+            for (int hop = 0; hop <= 5; hop++) {
+                HttpURLConnection nextConn = (HttpURLConnection) currentUrl.openConnection();
+                if (nextConn instanceof HttpsURLConnection) {
+                    ((HttpsURLConnection) nextConn).setSSLSocketFactory(legacySslSocketFactory);
+                }
+                nextConn.setRequestMethod("GET");
+                nextConn.setInstanceFollowRedirects(false);
+                nextConn.setConnectTimeout(10000);
+                nextConn.setReadTimeout(15000);
+
+                if (reqHeaders != null) {
+                    for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
+                        String key = entry.getKey();
+                        String val = entry.getValue();
+                        if (key == null || val == null) continue;
+                        if (isSafeForwardedHeader(key)) {
+                            nextConn.setRequestProperty(key, val);
+                        }
+                    }
+                }
+
+                statusCode = nextConn.getResponseCode();
+                if (statusCode == HttpURLConnection.HTTP_MOVED_PERM
+                        || statusCode == HttpURLConnection.HTTP_MOVED_TEMP
+                        || statusCode == HttpURLConnection.HTTP_SEE_OTHER
+                        || statusCode == 307
+                        || statusCode == 308) {
+                    String location = nextConn.getHeaderField("Location");
+                    nextConn.disconnect();
+                    if (location == null || location.trim().isEmpty() || hop == 5) {
+                        return null;
+                    }
+                    URL resolved = new URL(currentUrl, location.trim());
+                    String proto = resolved.getProtocol();
+                    if (!"https".equalsIgnoreCase(proto) && !"http".equalsIgnoreCase(proto)) {
+                        return null;
+                    }
+                    currentUrl = resolved;
+                    continue;
+                }
+
+                conn = nextConn;
+                break;
+            }
+
+            if (conn == null || statusCode <= 0) {
+                return null;
+            }
+
+            String contentType = conn.getContentType();
+            String mimeType = "application/octet-stream";
+            String charset = null;
+            if (contentType != null && !contentType.trim().isEmpty()) {
+                String[] parts = contentType.split(";");
+                if (parts.length > 0 && !parts[0].trim().isEmpty()) {
+                    mimeType = parts[0].trim();
+                }
+                for (int i = 1; i < parts.length; i++) {
+                    String p = parts[i].trim();
+                    if (p.toLowerCase(Locale.ROOT).startsWith("charset=")) {
+                        String cs = p.substring(8).trim();
+                        if (cs.startsWith("\"") && cs.endsWith("\"") && cs.length() >= 2) {
+                            cs = cs.substring(1, cs.length() - 1).trim();
+                        }
+                        if (!cs.isEmpty()) {
+                            charset = cs;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            String reasonPhrase = conn.getResponseMessage();
+            if (reasonPhrase == null || reasonPhrase.trim().isEmpty()) {
+                reasonPhrase = statusCode >= 400 ? "Error" : "OK";
+            }
+
+            boolean wasGzip = false;
+            Map<String, List<String>> rawHeaders = conn.getHeaderFields();
+            if (rawHeaders != null) {
+                for (Map.Entry<String, List<String>> e : rawHeaders.entrySet()) {
+                    if (e.getKey() != null && "content-encoding".equalsIgnoreCase(e.getKey()) && e.getValue() != null) {
+                        for (String v : e.getValue()) {
+                            if (v != null && v.toLowerCase(Locale.ROOT).contains("gzip")) {
+                                wasGzip = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Map<String, String> responseHeaders = new HashMap<>();
+            if (rawHeaders != null) {
+                for (Map.Entry<String, List<String>> entry : rawHeaders.entrySet()) {
+                    String key = entry.getKey();
+                    List<String> values = entry.getValue();
+                    if (key == null || values == null || values.isEmpty()) continue;
+                    if ("transfer-encoding".equalsIgnoreCase(key)
+                            || "connection".equalsIgnoreCase(key)
+                            || "content-encoding".equalsIgnoreCase(key)) {
+                        continue;
+                    }
+                    if (wasGzip && "content-length".equalsIgnoreCase(key)) {
+                        continue;
+                    }
+                    StringBuilder joined = new StringBuilder();
+                    for (int i = 0; i < values.size(); i++) {
+                        String v = values.get(i);
+                        if (v == null) continue;
+                        if (joined.length() > 0) joined.append(", ");
+                        joined.append(v);
+                    }
+                    if (joined.length() > 0) {
+                        responseHeaders.put(key, joined.toString());
+                    }
+                }
+            }
+
+            InputStream rawStream = statusCode >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            final HttpURLConnection activeConn = conn;
+            InputStream wrappedStream;
+            if (rawStream != null) {
+                wrappedStream = new FilterInputStream(rawStream) {
+                    @Override
+                    public void close() throws IOException {
+                        try {
+                            super.close();
+                        } finally {
+                            activeConn.disconnect();
+                        }
+                    }
+                };
+            } else {
+                activeConn.disconnect();
+                wrappedStream = new ByteArrayInputStream(new byte[0]);
+            }
+
+            return new WebResourceResponse(mimeType, charset, statusCode, reasonPhrase, responseHeaders, wrappedStream);
+        } catch (Exception ignored) {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignore2) {}
+            }
+            return null;
+        }
+    }
+
+    private boolean isSafeForwardedHeader(String name) {
+        return "origin".equalsIgnoreCase(name)
+                || "referer".equalsIgnoreCase(name)
+                || "range".equalsIgnoreCase(name)
+                || "accept".equalsIgnoreCase(name)
+                || "user-agent".equalsIgnoreCase(name)
+                || "if-none-match".equalsIgnoreCase(name)
+                || "if-modified-since".equalsIgnoreCase(name);
     }
 }
