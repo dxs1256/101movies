@@ -57,11 +57,38 @@ function formatTime(seconds: number): string {
   return `${mins}:${padSecs}`;
 }
 
-function formatClockTime(date: Date, zh: boolean): string {
+let cachedSystem12Hour: boolean | null | undefined;
+
+function detectSystem12HourClock(): boolean | null {
+  if (cachedSystem12Hour !== undefined) return cachedSystem12Hour;
+  try {
+    if (typeof Intl === "undefined" || typeof Intl.DateTimeFormat !== "function") {
+      cachedSystem12Hour = null;
+      return null;
+    }
+    const dtf = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    const opts = typeof dtf.resolvedOptions === "function" ? dtf.resolvedOptions() : null;
+    if (opts && typeof opts.hour12 === "boolean") {
+      cachedSystem12Hour = opts.hour12;
+      return cachedSystem12Hour;
+    }
+    const sample = dtf.format(new Date(2000, 0, 1, 13, 0));
+    cachedSystem12Hour = !/(?:^|\D)13(?:\D|$)/.test(sample);
+    return cachedSystem12Hour;
+  } catch {
+    cachedSystem12Hour = null;
+    return null;
+  }
+}
+
+function formatClockTime(date: Date, use12Hour: boolean): string {
   const h = date.getHours();
   const m = date.getMinutes();
   const padM = m < 10 ? `0${m}` : `${m}`;
-  if (zh) {
+  if (!use12Hour) {
     const padH = h < 10 ? `0${h}` : `${h}`;
     return `${padH}:${padM}`;
   }
@@ -408,7 +435,9 @@ export function createPlayerControls(
       : video.playbackRate || 1;
     const rate = Number.isFinite(rawRate) && rawRate >= 0.25 ? rawRate : 1;
     const endDate = new Date(Date.now() + (remaining / rate) * 1000);
-    const label = t("player.endsAt", { time: formatClockTime(endDate, isZh()) });
+    const sys12h = detectSystem12HourClock();
+    const use12Hour = sys12h !== null ? sys12h : !isZh();
+    const label = t("player.endsAt", { time: formatClockTime(endDate, use12Hour) });
     if (label !== lastEndText) {
       lastEndText = label;
       timeEndEl.textContent = label;
