@@ -11,6 +11,7 @@ export interface PlayerControlsOptions {
   isUpscaleActive: () => boolean;
   onToggleUpscale: () => void;
   getSurroundChannels?: () => 0 | 6 | 8;
+  getDisplayPlaybackRate?: () => number;
   isSurroundActive?: () => boolean;
   onToggleSurround?: () => void;
   isDanmakuAllowed: () => boolean;
