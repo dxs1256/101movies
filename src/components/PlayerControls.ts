@@ -458,7 +458,6 @@ export function createPlayerControls(
       video.ended ||
       isDraggingSeek ||
       menuOpen ||
-      reactMenuOpen ||
       pointerOverBar;
     const pinned = hardPinned || (!inFullscreen && hasFocusInBar);
 
