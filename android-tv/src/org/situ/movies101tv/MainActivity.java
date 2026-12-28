@@ -144,6 +144,14 @@ public class MainActivity extends Activity {
     private long lastBackPressMs = 0L;
     private OnBackInvokedCallback backInvokedCallback;
     private SSLSocketFactory legacySslSocketFactory;
+    private final Runnable reapplyImmersiveRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isActivityAlive()) {
+                applyImmersiveMode();
+            }
+        }
+    };
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -152,6 +160,12 @@ public class MainActivity extends Activity {
 
         Window window = getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
 
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(Color.BLACK);
@@ -180,6 +194,7 @@ public class MainActivity extends Activity {
         setContentView(rootLayout);
 
         applyImmersiveMode();
+        installImmersiveModeListeners();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             legacySslSocketFactory = createLegacySslSocketFactory();
         }
@@ -289,6 +304,8 @@ public class MainActivity extends Activity {
                 fullscreenContainer.setVisibility(View.VISIBLE);
                 webView.setVisibility(View.INVISIBLE);
                 applyImmersiveMode();
+                fullscreenContainer.post(reapplyImmersiveRunnable);
+                mainHandler.postDelayed(reapplyImmersiveRunnable, 300L);
                 fullscreenContainer.requestFocus();
             }
 
@@ -801,6 +818,39 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void scheduleReapplyImmersiveMode(long delayMs) {
+        mainHandler.removeCallbacks(reapplyImmersiveRunnable);
+        mainHandler.postDelayed(reapplyImmersiveRunnable, delayMs);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void installImmersiveModeListeners() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    if (insets != null
+                            && (insets.isVisible(WindowInsets.Type.statusBars())
+                            || insets.isVisible(WindowInsets.Type.navigationBars()))
+                            && isActivityAlive()) {
+                        scheduleReapplyImmersiveMode(200L);
+                    }
+                    return v.onApplyWindowInsets(insets);
+                }
+            });
+        } else {
+            decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
+                @Override
+                public void onSystemUiVisibilityChange(int visibility) {
+                    if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0 && isActivityAlive()) {
+                        scheduleReapplyImmersiveMode(150L);
+                    }
+                }
+            });
+        }
+    }
+
     @SuppressWarnings("deprecation")
     private void applyImmersiveMode() {
         Window window = getWindow();
@@ -814,6 +864,7 @@ public class MainActivity extends Activity {
                 );
             }
         } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             View decor = window.getDecorView();
             decor.setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -829,6 +880,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyImmersiveMode();
         if (webView != null) {
             webView.onResume();
             webView.resumeTimers();

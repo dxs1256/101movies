@@ -34,6 +34,7 @@ export interface PlayerControlsController {
   syncLang: () => void;
   showControls: (keepOpen?: boolean) => void;
   resetPointerState: () => void;
+  blurControls: () => void;
   setSeekPreviewState: (state: SeekPreviewState) => void;
   isMenuOpen: () => boolean;
   closeMenu: () => void;
@@ -74,6 +75,7 @@ export function createPlayerControls(
   let menuOpen = false;
   let isBuffering = false;
   let activeSeekPointerId: number | null = null;
+  let suppressingFocusOutShow = false;
 
   let lastTouchAt = 0;
   let lastMouseX = -1;
@@ -354,24 +356,41 @@ export function createPlayerControls(
     }
   };
 
+  const blurControls = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && bar.contains(active) && typeof active.blur === "function") {
+      suppressingFocusOutShow = true;
+      try {
+        active.blur();
+      } finally {
+        window.setTimeout(() => {
+          suppressingFocusOutShow = false;
+        }, 0);
+      }
+    }
+  };
+
   const showControls = (keepOpen = false) => {
     if (destroyed) return;
     clearControlsTimer();
+    const inFullscreen = options.isFullscreen();
     const hasFocusInBar = Boolean(
       document.activeElement && bar.contains(document.activeElement)
     );
-    const pinned =
+    const hardPinned =
       video.paused ||
       video.ended ||
       isDraggingSeek ||
       menuOpen ||
-      pointerOverBar ||
-      hasFocusInBar;
+      reactMenuOpen ||
+      pointerOverBar;
+    const pinned = hardPinned || (!inFullscreen && hasFocusInBar);
 
     if (keepOpen || pinned) {
       setControlsVisibleClass(true);
       if (!pinned) {
-        const delayMs = isRecentTouch() ? 3500 : 2500;
+        const delayMs =
+          inFullscreen && hasFocusInBar ? 4000 : isRecentTouch() ? 3500 : 2500;
         controlsTimer = setTimeout(() => {
           const stillFocusedInBar = Boolean(
             document.activeElement && bar.contains(document.activeElement)
@@ -383,8 +402,11 @@ export function createPlayerControls(
             !isDraggingSeek &&
             !menuOpen &&
             !pointerOverBar &&
-            !stillFocusedInBar
+            (options.isFullscreen() || !stillFocusedInBar)
           ) {
+            if (options.isFullscreen() && stillFocusedInBar) {
+              blurControls();
+            }
             setControlsVisibleClass(false);
           }
         }, delayMs);
@@ -1183,10 +1205,24 @@ export function createPlayerControls(
   // Show control bar when navigating inside via Smart TV / keyboard focus (Chromium 56 lacks :focus-within)
   container.addEventListener("focusin", () => showControls(true), { signal });
   bar.addEventListener(
+    "keydown",
+    () => {
+      if (options.isFullscreen()) {
+        showControls(true);
+      }
+    },
+    { signal }
+  );
+  bar.addEventListener(
     "focusout",
     () => {
       window.setTimeout(() => {
-        if (!destroyed && !(document.activeElement && bar.contains(document.activeElement))) {
+        if (
+          !destroyed &&
+          !suppressingFocusOutShow &&
+          container.classList.contains("is-controls-visible") &&
+          !(document.activeElement && bar.contains(document.activeElement))
+        ) {
           showControls(true);
         }
       }, 0);
@@ -1295,6 +1331,7 @@ export function createPlayerControls(
     syncLang,
     showControls,
     resetPointerState,
+    blurControls,
     setSeekPreviewState,
     isMenuOpen: () => menuOpen,
     closeMenu,

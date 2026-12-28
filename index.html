@@ -190,7 +190,7 @@
           if (
             window.location.pathname !== "/" ||
             window.location.search !== "" ||
-            window.location.hostname !== "101movies.cc"
+            window.location.hostname !== "101movies-8df.pages.dev"
           ) {
             var m = document.querySelector('meta[name="robots"]');
             if (m) m.setAttribute("content", "noindex, nofollow, noarchive");
@@ -198,7 +198,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="canonical" href="https://101movies.cc/" />
+    <link rel="canonical" href="https://101movies-8df.pages.dev/" />
 
     <!-- Favicon & Touch Icons -->
     <link rel="icon" href="/favicon.ico?v=3" sizes="any" />
@@ -210,6 +210,12 @@
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
+    <style>
+      html, body { margin: 0; background: #000; color: #fff; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .boot-shell { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 24px; text-align: center; box-sizing: border-box; }
+      .boot-shell h1 { margin: 0 0 10px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: #fff; }
+      .boot-shell p { margin: 0; max-width: 480px; font-size: 14px; line-height: 1.6; color: #8a8a8a; }
+    </style>
 
     <!-- Mobile / Smart TV App Capabilities -->
     <meta name="mobile-web-app-capable" content="yes" />
@@ -219,11 +225,11 @@
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://101movies.cc/" />
+    <meta property="og:url" content="https://101movies-8df.pages.dev/" />
     <meta property="og:site_name" content="101Movies" />
     <meta property="og:title" content="101Movies" />
     <meta property="og:description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
-    <meta property="og:image" content="https://101movies.cc/og-image.png?v=5" />
+    <meta property="og:image" content="https://101movies-8df.pages.dev/og-image.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="101Movies - Minimalist Movie Web App" />
@@ -231,20 +237,19 @@
 
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content="https://101movies.cc/" />
+    <meta name="twitter:url" content="https://101movies-8df.pages.dev/" />
     <meta name="twitter:title" content="101Movies" />
     <meta name="twitter:description" content="101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers." />
-    <meta name="twitter:image" content="https://101movies.cc/og-image.png?v=5" />
+    <meta name="twitter:image" content="https://101movies-8df.pages.dev/og-image.png?v=5" />
   </head>
   <body>
     <div id="ios-top-edge-shield" class="top-edge-shield" aria-hidden="true"></div>
-    <div id="root"></div>
-    <noscript>
-      <main>
+    <div id="root">
+      <main class="boot-shell">
         <h1>101Movies</h1>
         <p>101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers.</p>
       </main>
-    </noscript>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
