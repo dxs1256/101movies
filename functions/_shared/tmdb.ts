@@ -732,6 +732,12 @@ export async function fetchMediaDetails(
     zh_overview,
     vote_average:
       typeof baseData.vote_average === "number" ? baseData.vote_average : 0,
+    status:
+      typeof baseData.status === "string"
+        ? baseData.status
+        : typeof zhData.status === "string"
+        ? zhData.status
+        : undefined,
     release_date: baseData.release_date || zhData.release_date,
     first_air_date: baseData.first_air_date || zhData.first_air_date,
     runtime: typeof baseData.runtime === "number" ? baseData.runtime : undefined,

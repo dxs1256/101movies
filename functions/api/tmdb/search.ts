@@ -2,6 +2,7 @@ import {
   buildApiCacheHeaders,
   NO_STORE_CACHE_HEADERS,
 } from "../../_shared/cacheHeaders";
+import { isPersonExpandedSearch } from "../../_shared/tmdbPersonSearch";
 import {
   computeSearchRelevance,
   getTmdbKey,
@@ -41,12 +42,19 @@ export const onRequestGet: PagesFunction = async (context) => {
       { page: 1, results: verified },
       {
         headers: hasResults
-          ? buildApiCacheHeaders({
-              browser: 1800,
-              edge: 43200,
-              swr: 86400,
-              sie: 86400,
-            })
+          ? isPersonExpandedSearch(verified)
+            ? buildApiCacheHeaders({
+                browser: 3600,
+                edge: 86400,
+                swr: 86400,
+                sie: 86400,
+              })
+            : buildApiCacheHeaders({
+                browser: 1800,
+                edge: 43200,
+                swr: 86400,
+                sie: 86400,
+              })
           : buildApiCacheHeaders({ browser: 0, edge: 300, swr: 0, sie: 0 }),
       }
     );

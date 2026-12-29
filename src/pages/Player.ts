@@ -32,6 +32,7 @@ import {
   WatchProgress,
 } from "../types";
 import {
+  copyTextWithFallback,
   escapeHtml,
   getTmdbImageOrigin,
   isInWatchLater,
@@ -255,13 +256,15 @@ function findPageForSourceIndex(
   return 0;
 }
 
-function copyTextSilently(text?: string) {
-  if (!text) return;
-  const trimmed = text.trim();
-  if (!trimmed) return;
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(trimmed).catch(() => {});
-  }
+function buildCastSpansHtml(castList: string[]): string {
+  return castList
+    .map(
+      (actor) =>
+        `<span class="player-cast-item" data-copy="${escapeHtml(
+          actor
+        )}">${escapeHtml(actor)}</span>`
+    )
+    .join(`<span class="player-cast-sep">, </span>`);
 }
 
 function resolveCountryCode(details: MediaDetails): string {
@@ -333,7 +336,7 @@ function buildMetaRowHtml(details: MediaDetails): string {
   if (castList.length > 0) {
     if (metaParts.length > 0) metaParts.push(`<span class="player-meta-dot">&middot;</span>`);
     metaParts.push(
-      `<span class="player-meta-cast">${escapeHtml(castList.join(", "))}</span>`
+      `<span class="player-meta-cast">${buildCastSpansHtml(castList)}</span>`
     );
   }
   return metaParts.join("");
@@ -756,13 +759,21 @@ export function mount(
 
     const titleEl = document.createElement("h3");
     titleEl.className = "now-playing-popover-title";
-    titleEl.textContent = primaryTitle;
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "player-title-copy";
+    titleSpan.dataset.copy = primaryTitle;
+    titleSpan.textContent = primaryTitle;
+    titleEl.appendChild(titleSpan);
     infoCol.appendChild(titleEl);
 
     if (secondaryTitle) {
       const subEl = document.createElement("p");
       subEl.className = "now-playing-popover-subtitle";
-      subEl.textContent = secondaryTitle;
+      const subSpan = document.createElement("span");
+      subSpan.className = "player-title-copy";
+      subSpan.dataset.copy = secondaryTitle;
+      subSpan.textContent = secondaryTitle;
+      subEl.appendChild(subSpan);
       infoCol.appendChild(subEl);
     }
 
@@ -830,7 +841,7 @@ export function mount(
     if (castList.length > 0) {
       const castEl = document.createElement("p");
       castEl.className = "now-playing-popover-cast";
-      castEl.textContent = castList.join(", ");
+      castEl.innerHTML = buildCastSpansHtml(castList);
       infoCol.appendChild(castEl);
     }
 
@@ -851,6 +862,19 @@ export function mount(
   nowPlayingPopover.addEventListener("mousedown", (e) => e.stopPropagation(), {
     signal,
   });
+  nowPlayingPopover.addEventListener(
+    "click",
+    (e) => {
+      const target = (e.target as HTMLElement | null)?.closest?.(
+        ".player-cast-item, .player-title-copy"
+      ) as HTMLElement | null;
+      if (target?.dataset.copy) {
+        e.stopPropagation();
+        copyWithToast(target.dataset.copy);
+      }
+    },
+    { signal }
+  );
   nowPlayingBtn.addEventListener(
     "click",
     (e) => {
@@ -961,6 +985,65 @@ export function mount(
 
   const stageEl = document.createElement("div");
   stageEl.className = "player-stage";
+
+  let copyToastEl: HTMLDivElement | null = null;
+  let copyToastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function showCopyToast(copiedText: string) {
+    if (signal.aborted) return;
+    if (!copyToastEl) {
+      copyToastEl = document.createElement("div");
+      copyToastEl.className = "player-copy-toast";
+      copyToastEl.setAttribute("role", "status");
+      copyToastEl.setAttribute("aria-live", "polite");
+      root.appendChild(copyToastEl);
+    }
+    copyToastEl.innerHTML = `<span class="player-copy-toast-icon" aria-hidden="true">${icons.check(
+      "",
+      14
+    )}</span><span class="player-copy-toast-label">${escapeHtml(
+      t("player.copied")
+    )}</span><span class="player-copy-toast-sep" aria-hidden="true">&middot;</span><span class="player-copy-toast-value">${escapeHtml(
+      copiedText
+    )}</span>`;
+    copyToastEl.classList.remove("is-visible");
+    void copyToastEl.offsetWidth;
+    copyToastEl.classList.add("is-visible");
+    if (copyToastTimer !== null) {
+      clearTimeout(copyToastTimer);
+    }
+    copyToastTimer = setTimeout(() => {
+      copyToastTimer = null;
+      if (copyToastEl) {
+        copyToastEl.classList.remove("is-visible");
+      }
+    }, 1600);
+  }
+
+  function copyWithToast(text?: string) {
+    if (!text) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    void copyTextWithFallback(trimmed).then((ok) => {
+      if (ok && !signal.aborted) {
+        showCopyToast(trimmed);
+      }
+    });
+  }
+
+  stageEl.addEventListener(
+    "click",
+    (e) => {
+      const target = (e.target as HTMLElement | null)?.closest?.(
+        ".player-cast-item, .player-title-copy"
+      ) as HTMLElement | null;
+      if (target?.dataset.copy) {
+        e.stopPropagation();
+        copyWithToast(target.dataset.copy);
+      }
+    },
+    { signal }
+  );
 
   const bottomBar = document.createElement("div");
   bottomBar.className = "player-bottom-bar";
@@ -2938,8 +3021,9 @@ export function mount(
   ) {
     titleEl.replaceChildren();
     const primarySpan = document.createElement("span");
+    primarySpan.className = "player-title-copy";
+    primarySpan.dataset.copy = primaryTitle;
     primarySpan.textContent = primaryTitle;
-    primarySpan.addEventListener("click", () => copyTextSilently(primaryTitle));
     titleEl.appendChild(primarySpan);
 
     if (secondaryTitle) {
@@ -2947,8 +3031,9 @@ export function mount(
       wrap.className = "player-title-secondary";
       wrap.appendChild(document.createTextNode("/ "));
       const secSpan = document.createElement("span");
+      secSpan.className = "player-title-copy";
+      secSpan.dataset.copy = secondaryTitle;
       secSpan.textContent = secondaryTitle;
-      secSpan.addEventListener("click", () => copyTextSilently(secondaryTitle));
       wrap.appendChild(secSpan);
       titleEl.appendChild(wrap);
     }
@@ -4137,6 +4222,11 @@ export function mount(
     destroy() {
       clearNowPlayingPosterRetry();
       clearNowPlayingClickRaf();
+      if (copyToastTimer !== null) {
+        clearTimeout(copyToastTimer);
+        copyToastTimer = null;
+      }
+      copyToastEl = null;
       flushCurrentPlayback();
       abortDanmakuFetch();
       ac.abort();
