@@ -2,6 +2,7 @@ import {
   fetchTmdb,
   getRegionalCategoryConfig,
   getTmdbKey,
+  isPartialTmdbList,
   isRegionalCategory,
   isValidGenreParam,
   resolveTmdbGenre,
@@ -63,9 +64,12 @@ export const onRequestGet: PagesFunction = async (context) => {
       (context.env as any)?.CATALOG_DB
     );
     const hasResults = Array.isArray(data?.results) && data.results.length > 0;
+    const isPartial = isPartialTmdbList(data);
     const isPastYear = Number(year) < currentYear;
     const cacheControl = !hasResults
       ? "public, max-age=0, s-maxage=60"
+      : isPartial
+      ? "public, max-age=60, s-maxage=60"
       : isPastYear
       ? "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400"
       : type === "movie"

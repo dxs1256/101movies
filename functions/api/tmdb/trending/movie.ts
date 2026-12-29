@@ -2,6 +2,7 @@ import {
   fetchTmdb,
   fetchTrendingRegion,
   getTmdbKey,
+  isPartialTmdbList,
   isRegionalCategory,
   isValidGenreParam,
   resolveTmdbGenre,
@@ -42,7 +43,9 @@ export const onRequestGet: PagesFunction = async (context) => {
           headers: {
             "Cache-Control":
               results.length > 0
-                ? "public, max-age=1800, s-maxage=14400, stale-while-revalidate=86400"
+                ? isPartialTmdbList(results)
+                  ? "public, max-age=60, s-maxage=60"
+                  : "public, max-age=1800, s-maxage=14400, stale-while-revalidate=86400"
                 : "public, max-age=0, s-maxage=60",
           },
         }
@@ -76,7 +79,9 @@ export const onRequestGet: PagesFunction = async (context) => {
     return Response.json(data, {
       headers: {
         "Cache-Control": hasResults
-          ? "public, max-age=1800, s-maxage=14400, stale-while-revalidate=86400"
+          ? isPartialTmdbList(data)
+            ? "public, max-age=60, s-maxage=60"
+            : "public, max-age=1800, s-maxage=14400, stale-while-revalidate=86400"
           : "public, max-age=0, s-maxage=60",
       },
     });
