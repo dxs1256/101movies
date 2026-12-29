@@ -477,8 +477,18 @@ function matchesSeriesBaseTitle(coreTitle: string, queryTitle: string): boolean 
     }
   }
   const rest = coreTitle.slice(cutIdx);
-  return /^(?:$|[\s:：·・\-—～~!\?！？()（）「」『』【】第前中后完最ⅡⅢⅣⅤ0-9]|Part\b|Season\b|Final\b)/i.test(
-    rest
+  if (
+    /^(?:$|[\s:：·・\-—～~!\?！？()（）「」『』【】第前中后完最ⅡⅢⅣⅤ0-9]|Part\b|Season\b|Final\b)/i.test(
+      rest
+    )
+  ) {
+    return true;
+  }
+  const prevChar = cutIdx > 0 ? coreTitle[cutIdx - 1] : "";
+  return (
+    Boolean(prevChar) &&
+    !/[a-z0-9_]/i.test(prevChar) &&
+    /^S\s*0*\d+\b/i.test(rest)
   );
 }
 
