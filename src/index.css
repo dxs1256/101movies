@@ -1179,6 +1179,11 @@ svg {
 
 .search-input::placeholder {
   color: rgba(255, 255, 255, 0.4);
+  letter-spacing: 0;
+}
+
+.search-input:placeholder-shown {
+  padding-right: 14px;
 }
 
 .search-clear-btn {
