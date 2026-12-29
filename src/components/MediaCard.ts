@@ -198,7 +198,7 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
 
   card.append(posterBox, meta);
 
-  // 280ms debounced hover/focus preloads lightweight details; pointerdown kicks off heavy VOD resolution
+  // 450ms debounced hover/focus preloads lightweight details; pointerdown kicks off heavy VOD resolution
   let intentTimer: ReturnType<typeof setTimeout> | null = null;
 
   const schedulePrefetch = () => {
@@ -208,7 +208,7 @@ export function createMediaCard(options: MediaCardOptions): HTMLAnchorElement {
       intentTimer = null;
       if (signal?.aborted || !card.isConnected) return;
       api.prefetchMediaDetails(type, String(item.id));
-    }, 280);
+    }, 450);
   };
 
   const cancelPrefetch = () => {
