@@ -3981,17 +3981,17 @@ svg {
   max-width: min(340px, calc(100vw - 32px));
   padding: 8px 14px;
   border-radius: 9999px;
-  background-color: rgba(14, 14, 14, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background-color: rgba(10, 10, 10, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   color: #ffffff;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
   transition: opacity 180ms ease, transform 180ms ease, visibility 180ms ease;
 }
 
@@ -4007,7 +4007,7 @@ svg {
   flex-shrink: 0;
   color: #ffffff;
   opacity: 0.9;
-  margin-right: 6px;
+  margin-right: 8px;
 }
 
 .player-copy-toast-label {
@@ -7522,15 +7522,15 @@ html.no-focus-visible .pctrl-btn:not(:disabled):focus > svg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
+  padding: 8px 14px;
   border-radius: 9999px;
-  background-color: rgba(18, 18, 18, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-color: rgba(10, 10, 10, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
   pointer-events: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
 }
 
 .wp-sync-dot {
