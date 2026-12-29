@@ -1018,7 +1018,7 @@ function normalizeSearchQuery(query: string): {
 }
 
 function buildSearchPath(trimmedQuery: string): string {
-  return `/api/tmdb/search?q=${encodeURIComponent(trimmedQuery)}&v=17`;
+  return `/api/tmdb/search?q=${encodeURIComponent(trimmedQuery)}&v=18`;
 }
 
 function buildDetailsPath(type: "movie" | "tv", id: string): string {

@@ -544,7 +544,7 @@ export function buildPersonFilmographyCandidates(
     isCast: boolean;
     isDirector: boolean;
     isWriter: boolean;
-    bestOrder: number;
+    bestOrder: number | null;
     maxEpisodes: number;
   }
 
@@ -559,7 +559,7 @@ export function buildPersonFilmographyCandidates(
         isCast: false,
         isDirector: false,
         isWriter: false,
-        bestOrder: typeof raw.order === "number" ? raw.order : 99,
+        bestOrder: typeof raw.order === "number" ? raw.order : null,
         maxEpisodes: typeof raw.episode_count === "number" ? raw.episode_count : 0,
       };
       byKey.set(key, existing);
@@ -593,11 +593,7 @@ export function buildPersonFilmographyCandidates(
         if (c.order > 8 && c.vote_count < 500) continue;
       }
     } else if (c.media_type === "tv") {
-      if (
-        typeof c.episode_count === "number" &&
-        c.episode_count <= 1 &&
-        c.vote_count < 200
-      ) {
+      if (typeof c.episode_count === "number" && c.episode_count <= 1) {
         continue;
       }
       if (
@@ -612,7 +608,10 @@ export function buildPersonFilmographyCandidates(
 
     const entry = ensureEntry(c);
     entry.isCast = true;
-    if (typeof c.order === "number" && c.order < entry.bestOrder) {
+    if (
+      typeof c.order === "number" &&
+      (entry.bestOrder === null || c.order < entry.bestOrder)
+    ) {
       entry.bestOrder = c.order;
     }
     if (typeof c.episode_count === "number" && c.episode_count > entry.maxEpisodes) {
@@ -626,6 +625,14 @@ export function buildPersonFilmographyCandidates(
     const keepDirector = job === "Director";
     const keepWriter = isWriterPerson && WRITER_JOBS.has(job);
     if (!keepDirector && !keepWriter) continue;
+    if (
+      c.media_type === "tv" &&
+      typeof c.episode_count === "number" &&
+      c.episode_count <= 2 &&
+      (keepDirector || (keepWriter && job !== "Creator"))
+    ) {
+      continue;
+    }
 
     const entry = ensureEntry(c);
     if (keepDirector) entry.isDirector = true;
@@ -649,6 +656,10 @@ export function buildPersonFilmographyCandidates(
     let score =
       Math.log10(votes + 1) * 180 + Math.log10(pop + 1) * 65 + rating * 12;
 
+    const isPrimaryCreator = Boolean(
+      role?.isDirector || (role?.isWriter && isWriterPerson)
+    );
+
     if (role?.isDirector) {
       score += isDirectorPerson ? 320 : 160;
     } else if (role?.isWriter && isWriterPerson) {
@@ -657,13 +668,22 @@ export function buildPersonFilmographyCandidates(
 
     if (role?.isCast) {
       const ord = role.bestOrder;
-      if (ord <= 1) score += 240;
-      else if (ord <= 3) score += 150;
-      else if (ord <= 6) score += 60;
-      else if (ord > 8) score -= 180;
+      if (ord !== null) {
+        if (ord <= 1) score += 240;
+        else if (ord <= 3) score += 150;
+        else if (ord <= 6) score += 60;
+        else if (ord > 8 && !isPrimaryCreator) score -= 180;
 
-      if (item.media_type === "tv" && role.maxEpisodes >= 6) {
-        score += 80;
+        if (item.media_type === "tv" && role.maxEpisodes >= 6) {
+          score += 80;
+        }
+      } else if (item.media_type === "tv") {
+        if (role.maxEpisodes >= 10) score += 190;
+        else if (role.maxEpisodes >= 5) score += 140;
+        else if (role.maxEpisodes >= 3) score += 60;
+        else if (role.maxEpisodes > 0 && role.maxEpisodes <= 2 && !isPrimaryCreator) {
+          score -= 60;
+        }
       }
     }
 
