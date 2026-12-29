@@ -79,6 +79,7 @@ export const onRequestGet: PagesFunction = async (context) => {
   let title = clientTitle;
   let enTitle = clientEnTitle;
   let year = clientYear;
+  let seriesYear = clientYear;
   let allowCacheWrite = Boolean(cacheKey);
 
   if (hasNumericId && id) {
@@ -101,6 +102,7 @@ export const onRequestGet: PagesFunction = async (context) => {
             type === "tv" && season
               ? meta.seasons?.find((s) => s.seasonNumber === season)?.airYear
               : undefined;
+          seriesYear = meta.releaseYear || clientYear;
           year =
             (seasonYear ? String(seasonYear) : undefined) ||
             meta.releaseYear ||
@@ -133,6 +135,7 @@ export const onRequestGet: PagesFunction = async (context) => {
       title,
       enTitle,
       year,
+      seriesYear,
       season,
       episode,
       danmuApiUrl,

@@ -9,6 +9,7 @@ export interface FetchDanmuParams {
   title?: string;
   enTitle?: string;
   year?: string;
+  seriesYear?: string;
   season?: number;
   episode?: number;
   danmuApiUrl: string;
@@ -425,7 +426,7 @@ export function isSuspiciousSeasonFallback(
     .replace(/\b(?:Season|S)\s*0*1\b/gi, " ");
 
   const hasSequelHint =
-    /(?:第\s*(?:[2-9]|\d{2,}|[二两三四五六七八九十]+)\s*[季期部]|(?:Season|S)\s*0*(?:[2-9]|\d{2,})\b|[ⅡⅢⅣⅤ]|\b(?:II|III|IV|V)\b|最终季|\bFinal\b|Part\s*\.?\s*[2-9]|第\s*(?:[2-9]|[二三四五六七八九十]+)\s*部分|后篇|后半|完结篇|[\u4e00-\u9fff]篇|\s+[2-9]$)/i.test(
+    /(?:第\s*(?:[2-9]|\d{2,}|[二两三四五六七八九十]+)\s*[季期部]|\b(?:Season|S)\s*0*(?:[2-9]|\d{2,})\b|[ⅡⅢⅣⅤ]|\b(?:II|III|IV|V)\b|最终季|\bFinal\b|Part\s*\.?\s*[2-9]|第\s*(?:[2-9]|[二三四五六七八九十]+)\s*部分|后篇|后半|完结篇|[\u4e00-\u9fff]篇|\s+[2-9]$)/i.test(
       strippedFirstSeason
     );
   if (hasSequelHint) return false;
@@ -493,7 +494,7 @@ function parseAnimeEntrySeason(coreTitle: string): {
     const n = parseCnOrAsciiNumber(zhMatch[1]);
     if (n) return { season: n, isFinal: false, isExplicit: true };
   }
-  const enMatch = coreTitle.match(/(?:Season|S)\s*0*(\d+)\b/i);
+  const enMatch = coreTitle.match(/\b(?:Season|S)\s*0*(\d+)\b/i);
   if (enMatch) {
     const n = parseInt(enMatch[1], 10);
     if (Number.isFinite(n) && n > 0) {
@@ -719,6 +720,7 @@ export async function fetchDanmuForMedia(
   ): Promise<{
     result?: { data: DanmakuResponse; hadError: boolean };
     heldBest?: any;
+    suspiciousMismatch?: boolean;
     transientError?: boolean;
   }> => {
     const remainingForMatch = deadline - Date.now();
@@ -759,18 +761,27 @@ export async function fetchDanmuForMedia(
 
     if (allowSuspiciousHold && params.type === "tv") {
       const matchedEp = parseMatchedEpisodeNumber(best.episodeTitle);
+      const confirmedWrongEpisode =
+        matchedEp !== null &&
+        ((seasonNum === 1 && matchedEp !== episodeNum) ||
+          (episodeNum >= 2 && matchedEp < episodeNum));
       const episodeWrappedMismatch =
         matchedEp !== null && episodeNum >= 2 && matchedEp !== episodeNum;
+      const suspiciousSeason = isSuspiciousSeasonFallback(
+        best.animeTitle,
+        seasonNum,
+        params.seriesYear || params.year,
+        params.title
+      );
       if (
+        confirmedWrongEpisode ||
         episodeWrappedMismatch ||
-        isSuspiciousSeasonFallback(
-          best.animeTitle,
-          seasonNum,
-          params.year,
-          params.title
-        )
+        suspiciousSeason
       ) {
-        return { heldBest: best };
+        return {
+          suspiciousMismatch: true,
+          ...(confirmedWrongEpisode ? {} : { heldBest: best }),
+        };
       }
     }
 
@@ -843,6 +854,7 @@ export async function fetchDanmuForMedia(
 
   let hadError = false;
   let heldFallback: any = null;
+  let sawSuspiciousMismatch = false;
   const deadline = Date.now() + 13_000;
 
   for (let i = 0; i < candidates.length; i++) {
@@ -853,12 +865,15 @@ export async function fetchDanmuForMedia(
     try {
       const outcome = await fetchMatchAndComments(candidates[i], deadline, true);
       if (outcome.result) return outcome.result;
+      if (outcome.suspiciousMismatch) {
+        sawSuspiciousMismatch = true;
+      }
       if (outcome.heldBest && !heldFallback) {
         heldFallback = outcome.heldBest;
       }
       if (outcome.transientError) {
         hadError = true;
-        if (i === 0 && !heldFallback) break;
+        if (i === 0 && !sawSuspiciousMismatch) break;
       }
     } catch {
       hadError = true;
@@ -871,7 +886,8 @@ export async function fetchDanmuForMedia(
   if (
     params.type === "tv" &&
     cleanTitle &&
-    (heldFallback !== null || episodeNum >= 10 || seasonNum >= 2)
+    !(hadError && !sawSuspiciousMismatch) &&
+    (sawSuspiciousMismatch || episodeNum >= 10 || seasonNum >= 2)
   ) {
     try {
       const splitFileName = await resolveSplitCourCandidate(
