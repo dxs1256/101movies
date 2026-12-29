@@ -1420,6 +1420,9 @@ export function createHlsPlayer(
       ) {
         return;
       }
+      if (document.querySelector(".modal-backdrop")) {
+        return;
+      }
       const isFullscreenActive = Boolean(
         document.fullscreenElement || (document as any).webkitFullscreenElement
       );

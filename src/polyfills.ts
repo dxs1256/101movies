@@ -720,6 +720,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
       constructor(
         init?: string | string[][] | Record<string, string> | URLSearchParams
       ) {
+        const safeDecode = (s: string): string => {
+          const sp = s.replace(/\+/g, " ");
+          try {
+            return decodeURIComponent(sp);
+          } catch {
+            return sp;
+          }
+        };
         if (typeof init === "string") {
           const raw = init.charAt(0) === "?" ? init.slice(1) : init;
           if (raw) {
@@ -730,10 +738,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
               const eqIdx = part.indexOf("=");
               const k = eqIdx === -1 ? part : part.slice(0, eqIdx);
               const v = eqIdx === -1 ? "" : part.slice(eqIdx + 1);
-              this.append(
-                decodeURIComponent(k.replace(/\+/g, " ")),
-                decodeURIComponent(v.replace(/\+/g, " "))
-              );
+              this.append(safeDecode(k), safeDecode(v));
             }
           }
         } else if (Array.isArray(init)) {

@@ -446,6 +446,15 @@ export function mount(
   let loadingSeasonNum: number | null = null;
   let loadSeasonSeq = 0;
   let selectedUnloadedSeasonNum: number | null = null;
+  const pendingSeasonCallbacks = new Map<number, Array<() => void>>();
+
+  function flushSeasonCallbacks(seasonNum: number) {
+    const cbs = pendingSeasonCallbacks.get(seasonNum);
+    pendingSeasonCallbacks.delete(seasonNum);
+    if (cbs) {
+      for (let i = 0; i < cbs.length; i++) cbs[i]();
+    }
+  }
 
   function syncPopoverViewToActive() {
     viewedServerIndex = null;
@@ -1140,7 +1149,15 @@ export function mount(
   }
 
   function loadMissingSeason(targetSeasonNum: number, onDone?: () => void) {
-    if (signal.aborted || loadingSeasonNum === targetSeasonNum) return;
+    if (signal.aborted) return;
+    if (loadingSeasonNum === targetSeasonNum) {
+      if (onDone) {
+        const list = pendingSeasonCallbacks.get(targetSeasonNum);
+        if (list) list.push(onDone);
+        else pendingSeasonCallbacks.set(targetSeasonNum, [onDone]);
+      }
+      return;
+    }
 
     const alreadyLoadedSrvIdx = findBestServerForSeason(targetSeasonNum);
     if (alreadyLoadedSrvIdx >= 0) {
@@ -1160,6 +1177,11 @@ export function mount(
       }
     }
 
+    if (onDone) {
+      const list = pendingSeasonCallbacks.get(targetSeasonNum);
+      if (list) list.push(onDone);
+      else pendingSeasonCallbacks.set(targetSeasonNum, [onDone]);
+    }
     const reqSeq = ++loadSeasonSeq;
     selectedUnloadedSeasonNum = targetSeasonNum;
     loadingSeasonNum = targetSeasonNum;
@@ -1175,7 +1197,7 @@ export function mount(
             loadingSeasonNum = null;
             missingSeasonEmpty.add(targetSeasonNum);
             renderActionsRight();
-            onDone?.();
+            flushSeasonCallbacks(targetSeasonNum);
           }
           return;
         }
@@ -1294,14 +1316,14 @@ export function mount(
           missingSeasonEmpty.add(targetSeasonNum);
         }
         renderActionsRight();
-        onDone?.();
+        flushSeasonCallbacks(targetSeasonNum);
       })
       .catch(() => {
         if (signal.aborted || reqSeq !== loadSeasonSeq) return;
         loadingSeasonNum = null;
         missingSeasonEmpty.add(targetSeasonNum);
         renderActionsRight();
-        onDone?.();
+        flushSeasonCallbacks(targetSeasonNum);
       });
   }
 
@@ -3957,10 +3979,12 @@ export function mount(
 
       if (delta > 0 && serverPage < totalServerPages - 1) {
         lastServerWheelTime = now;
+        userPagedServers = true;
         serverPage += 1;
         renderServerBar();
       } else if (delta < 0 && serverPage > 0) {
         lastServerWheelTime = now;
+        userPagedServers = true;
         serverPage -= 1;
         renderServerBar();
       }

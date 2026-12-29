@@ -1072,7 +1072,6 @@ export function createPlayerControls(
         progress.releasePointerCapture(e.pointerId);
       }
     } catch {}
-    options.onSeekPreviewCancel?.();
     const dur = getDuration();
     if (dur > 0) {
       try {
@@ -1090,8 +1089,10 @@ export function createPlayerControls(
       lastTouchAt = Date.now();
       pointerOverBar = false;
       progressTooltip.hidden = true;
+      options.onSeekPreviewCancel?.();
     } else if (isRecentTouch() || outsideProgress) {
       progressTooltip.hidden = true;
+      options.onSeekPreviewCancel?.();
     }
     syncState();
     showControls(true);
