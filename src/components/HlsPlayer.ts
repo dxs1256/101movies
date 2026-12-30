@@ -1180,14 +1180,9 @@ export function createHlsPlayer(
         ptsAdDetector?.onFragBuffered();
       });
 
-      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (destroyed || gen !== playbackGen) return;
         applyInitialSeekAndPlay();
-        if (Array.isArray(data.levels) && data.levels.length > 0) {
-          const maxW = Math.max(...data.levels.map((l) => l.width || 0));
-          const maxH = Math.max(...data.levels.map((l) => l.height || 0));
-          checkResolution(maxW, maxH);
-        }
       });
 
       hls.on(Hls.Events.ERROR, (_, data) => {
