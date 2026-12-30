@@ -21,6 +21,7 @@ body {
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -28,6 +29,7 @@ input,
 a {
   font: inherit;
   color: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button {
@@ -1166,7 +1168,7 @@ svg {
   height: 100%;
   background: transparent;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 500;
   letter-spacing: 0.025em;
   padding: 0 36px 0 40px;
@@ -4819,6 +4821,13 @@ svg {
 @media (min-width: 640px) {
   .manual-search-input {
     font-size: 13px;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .search-input,
+  .manual-search-input {
+    font-size: 16px;
   }
 }
 
