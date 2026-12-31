@@ -1,4 +1,5 @@
 import { isLocalDevHost } from "../../_shared/apiGuard";
+import { getClientIp } from "../../_shared/rateLimit";
 import {
   getSyncErrorStatus,
   handlePairSyncCode,
@@ -21,7 +22,11 @@ export const onRequestPost: PagesFunction<SyncEnv> = async (context) => {
       ...context.env,
       allowMemoryFallback: isLocalDevHost(url),
     };
-    const result = await handlePairSyncCode(syncEnv, body);
+    const result = await handlePairSyncCode(
+      syncEnv,
+      body,
+      getClientIp(context.request)
+    );
     return Response.json(result.body, {
       status: result.status,
       headers: { "Cache-Control": "no-store" },

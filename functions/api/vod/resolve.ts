@@ -11,33 +11,32 @@ import {
   authorizeVodResolveResponse,
   getVodProxySigningSecret,
 } from "../../_shared/vodProxySign";
+import {
+  normalizeDisabledSiteIds,
+  normalizeResolveKeyword,
+} from "../../_shared/resolveParams";
 
 export const onRequestGet: PagesFunction = async (context) => {
   const url = new URL(context.request.url);
   const typeParam = url.searchParams.get("type");
   const type: "tv" | "movie" = typeParam === "tv" ? "tv" : "movie";
   const tmdbId = (url.searchParams.get("id") || "").trim();
-  if (!/^\d+$/.test(tmdbId)) {
+  if (!/^\d{1,20}$/.test(tmdbId)) {
     return Response.json(
       { error: "Invalid TMDB id" },
       { status: 400, headers: NO_STORE_CACHE_HEADERS }
     );
   }
-  const rawKeyword = url.searchParams.get("wd");
-  const customKeyword = rawKeyword ? rawKeyword.slice(0, 80) : undefined;
+  const customKeyword = normalizeResolveKeyword(url.searchParams.get("wd")) || undefined;
   const seasonParam = url.searchParams.get("season");
   const parsedSeason = seasonParam ? parseInt(seasonParam, 10) : NaN;
   const seasonNumber =
     Number.isFinite(parsedSeason) && parsedSeason > 0 ? parsedSeason : undefined;
   const rawMode = url.searchParams.get("raw") === "1";
   const bypassCache = url.searchParams.has("_r");
-  const disabledStr = (url.searchParams.get("disabled") || "").slice(0, 256);
-  const disabledSiteIds = disabledStr
-    ? disabledStr
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : [];
+  const disabledSiteIds = normalizeDisabledSiteIds(
+    url.searchParams.get("disabled") || ""
+  );
 
   configureVodSitesFromEnv(context.env as Record<string, any>);
   const apiKey = getTmdbKey(context.env);

@@ -29,10 +29,10 @@
       </ul>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/ui-sync.svg" width="100%" alt="免账号 4 位码跨设备同步界面" />
+      <img src="docs/ui-sync.svg" width="100%" alt="免账号 8 位码跨设备同步界面" />
       <p><strong>免账号跨设备同步</strong></p>
       <ul>
-        <li>使用 4 位临时配对码连接手机、电脑与电视</li>
+        <li>使用 8 位临时配对码（去掉易混淆的 0/O、1/I）连接手机、电脑与电视；配对接口按 IP 限流</li>
         <li>同步观看历史（含精确进度）与收藏列表</li>
         <li>首次配对自动合并双方记录</li>
         <li>同步数据存于本 fork 自建的 Cloudflare D1 数据库（<code>101movies-sync</code>）；单设备无需先配对也会自动备份</li>
@@ -43,7 +43,7 @@
 
 ## 核心亮点
 
-* **插播广告过滤**：内置闭源 `.m3u8` 过滤与浏览器端 TS PTS 跳转去广告
+* **浏览器端去广告**：通过 TS PTS 跳转跳过片头与插播片段；仓库只包含公开的开源实现，不再包含构建期注入的闭源 `.m3u8` 过滤覆盖层
 * **无广告、免账号、零追踪**：无任何广告弹窗，无需注册，不追踪用户行为
 * **极简 OLED 纯黑界面**：纯黑 `#000000` 设计，集成 TMDB 趋势、榜单、搜索与中英双语
 * **全平台兼容**：适配手机、平板、电脑、PWA 及 Samsung Tizen 4.0 / Chromium 56 智能电视
@@ -62,7 +62,7 @@
 
 * **下载：** [101movies-8df.pages.dev/downloads/101movies-tv.apk](https://101movies-8df.pages.dev/downloads/101movies-tv.apk) 或 [GitHub Releases](https://github.com/dxs1256/101movies/releases) 页面。站点构建时会自动把最新版 Release 的 APK 拉到 `/downloads/`。
 * **发版：** 推送 `tv-v*` 标签会触发 `Android TV Release` GitHub Actions 工作流，按标签盖版本号、编译签名并发布为 GitHub Release。
-* **安装：** 在 Android TV / Google TV 设备或电视盒子上侧载 APK，再用 4 位同步码与网页端配对，即可共享观看历史与收藏。
+* **安装：** 在 Android TV / Google TV 设备或电视盒子上侧载 APK，再用 8 位同步码与网页端配对，即可共享观看历史与收藏。
 
 ## 本地运行
 
@@ -80,9 +80,16 @@ npm install
 TMDB_API_KEY=your_tmdb_api_key
 VOD_SITES_JSON='[{"id":"example","name":"Server 1","api":"https://example.com/api.php/provide/vod","enabled":true,"tier":3}]'
 
+# 必需：VOD 代理签名密钥，至少 32 个字符（例如用 `openssl rand -hex 32` 生成）。
+# 未配置时 /api/vod/proxy 返回 503，解析结果不会带可播放的代理地址。
+VOD_PROXY_SECRET=replace_with_at_least_32_random_characters
+
 # 可选配置
-# VOD_PROXY_SECRET=your_random_secret
 # DANMU_API_URL=https://your-danmu.example.com/token
+# 本地无 TMDB 密钥时回退的远端 API 源（留空则不回退，不会内置任何线上域名）
+# VITE_REMOTE_API_ORIGIN=https://your-primary.example.com
+# 主 API 限流/故障时的备用 API 源（仅构建期生效，不再接受 localStorage 覆盖）
+# VITE_BACKUP_API_ORIGIN=https://your-backup.example.com
 ```
 
 ```bash

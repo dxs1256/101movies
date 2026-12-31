@@ -27,6 +27,77 @@ const BLOCKED_HOSTNAMES = new Set([
   "metadata.goog",
 ]);
 
+// Only standard web/media delivery ports are proxyable. This keeps the proxy
+// from being used as a generic TCP reachability oracle for SMTP, SSH, Redis,
+// databases and other services that may sit behind an allowed hostname.
+const ALLOWED_PROXY_PORTS = new Set([
+  "80",
+  "443",
+  "8080",
+  "8443",
+  "2052",
+  "2053",
+  "2082",
+  "2083",
+  "2086",
+  "2087",
+  "2095",
+  "2096",
+]);
+
+const DNS_RESOLUTION_CACHE_TTL_MS = 60_000;
+const DNS_RESOLUTION_MAX_CACHE = 1000;
+const dnsResolutionCache = new Map<string, { blocked: boolean; expiresAt: number }>();
+
+async function resolvesToBlockedAddress(host: string): Promise<boolean> {
+  const now = Date.now();
+  const cached = dnsResolutionCache.get(host);
+  if (cached && cached.expiresAt > now) return cached.blocked;
+
+  const query = async (type: "A" | "AAAA"): Promise<string[]> => {
+    const res = await fetch(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`,
+      {
+        headers: { Accept: "application/dns-json" },
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+    if (!res.ok) throw new Error(`DNS over HTTPS status ${res.status}`);
+    const data = (await res.json()) as {
+      Answer?: Array<{ type?: number; data?: string }>;
+    };
+    const wanted = type === "A" ? 1 : 28;
+    return (data.Answer || [])
+      .filter((a) => a && a.type === wanted && typeof a.data === "string")
+      .map((a) => String(a.data).trim());
+  };
+
+  let blocked = false;
+  try {
+    const [v4, v6] = await Promise.all([query("A"), query("AAAA")]);
+    for (const ip of v4) {
+      if (isBlockedIpv4(ip)) blocked = true;
+    }
+    for (const ip of v6) {
+      if (isBlockedIpv6(ip.toLowerCase())) blocked = true;
+    }
+  } catch {
+    // Fail open only when the DNS resolver itself is unreachable; literal IPs,
+    // blocked hostnames, protocols and ports are still enforced synchronously.
+    blocked = false;
+  }
+
+  if (dnsResolutionCache.size >= DNS_RESOLUTION_MAX_CACHE) {
+    dnsResolutionCache.clear();
+  }
+  dnsResolutionCache.set(host, { blocked, expiresAt: now + DNS_RESOLUTION_CACHE_TTL_MS });
+  return blocked;
+}
+
+export function clearProxyDnsCacheForTests(): void {
+  dnsResolutionCache.clear();
+}
+
 const DISALLOWED_MIME_TYPES = new Set([
   "text/html",
   "application/xhtml+xml",
@@ -288,7 +359,37 @@ export function validateProxyTargetUrl(rawUrl: string): ProxyUrlValidationResult
     return { ok: false, reason: "Blocked proxy destination" };
   }
 
+  if (parsed.port && !ALLOWED_PROXY_PORTS.has(parsed.port)) {
+    return { ok: false, reason: "Blocked proxy port" };
+  }
+
   return { ok: true, url: parsed };
+}
+
+/**
+ * Synchronous checks plus a best-effort DNS-over-HTTPS resolution check so a
+ * public hostname that points at loopback / RFC1918 / link-local / metadata
+ * addresses is rejected before the proxy fetch. Redirect hops are re-checked.
+ * Note: fetch() re-resolves DNS independently, so this narrows (not fully
+ * eliminates) DNS-rebinding SSRF; the deployment should also keep egress
+ * restricted where the platform allows it.
+ */
+export async function validateProxyTargetUrlResolved(
+  rawUrl: string
+): Promise<ProxyUrlValidationResult> {
+  const base = validateProxyTargetUrl(rawUrl);
+  if ("reason" in base) return base;
+
+  const host = base.url.hostname
+    .toLowerCase()
+    .replace(/\.+$/, "")
+    .replace(/^\[|\]$/g, "");
+  const isIpLiteral =
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+  if (!isIpLiteral && (await resolvesToBlockedAddress(host))) {
+    return { ok: false, reason: "Blocked proxy destination" };
+  }
+  return base;
 }
 
 export function buildProxyCorsHeaders(reqOrigin: string): Record<string, string> {
@@ -797,6 +898,11 @@ export async function fetchWithSafeRedirects(
   const deadline = Date.now() + timeoutMs;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const remainingMs = Math.max(100, deadline - Date.now());
+    const hopCheck = await validateProxyTargetUrlResolved(currentUrl.toString());
+    if ("reason" in hopCheck) {
+      throw new ProxyTargetError(hopCheck.reason, 400);
+    }
+    currentUrl = hopCheck.url;
     const res = await fetch(currentUrl.toString(), {
       headers,
       redirect: "manual",
@@ -830,7 +936,7 @@ export async function fetchWithSafeRedirects(
         throw new ProxyTargetError("Invalid redirect URL", 400);
       }
 
-      const check = validateProxyTargetUrl(nextUrl.toString());
+      const check = await validateProxyTargetUrlResolved(nextUrl.toString());
       if ("reason" in check) {
         throw new ProxyTargetError(check.reason, 400);
       }

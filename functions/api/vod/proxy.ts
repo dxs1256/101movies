@@ -16,6 +16,21 @@ export const onRequestGet: PagesFunction = async (context) => {
   const signingSecret = getVodProxySigningSecret(
     context.env as Record<string, any>
   );
+  if (!signingSecret) {
+    return new Response(
+      JSON.stringify({
+        error: "VOD proxy is not configured",
+        code: "proxy-secret-missing",
+      }),
+      {
+        status: 503,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  }
   const preAuth = (context.data as Record<string, any> | undefined)
     ?.vodProxyAuth as { allowedCorsOrigin?: string; verified?: boolean } | undefined;
 
@@ -46,16 +61,12 @@ export const onRequestGet: PagesFunction = async (context) => {
       return navErr;
     }
 
-    if (signingSecret) {
-      const signedOk = await verifyVodProxySignature(
-        reqUrl,
-        signingSecret,
-        manifestOnlyEnforced
-      );
-      if (!signedOk) {
-        return buildForbiddenResponse(reqUrl, "guard-forbidden", allowedCorsOrigin);
-      }
-    } else if (!guard.allowed) {
+    const signedOk = await verifyVodProxySignature(
+      reqUrl,
+      signingSecret,
+      manifestOnlyEnforced
+    );
+    if (!signedOk) {
       return buildForbiddenResponse(reqUrl, "guard-forbidden", allowedCorsOrigin);
     }
   }

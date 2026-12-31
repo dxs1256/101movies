@@ -9,9 +9,16 @@ import {
   resolveGenreId,
 } from "./types";
 
-const REMOTE_API_ORIGIN = "https://101movies.pages.dev";
+// Optional build-time origins. No production origin is baked into the client:
+// operators opt in through VITE_REMOTE_API_ORIGIN (localhost fallback) and
+// VITE_BACKUP_API_ORIGIN (failover API).
+const REMOTE_API_ORIGIN = normalizeOrigin(
+  (typeof import.meta !== "undefined" &&
+    (import.meta as any).env &&
+    (import.meta as any).env.VITE_REMOTE_API_ORIGIN) ||
+    ""
+);
 const BACKUP_UNTIL_KEY = "api_backup_until";
-const BACKUP_ORIGIN_OVERRIDE_KEY = "backup_api_origin";
 const BACKUP_FAILOVER_TTL_MS = 30 * 60 * 1000;
 const MIN_BACKUP_FAILOVER_TTL_MS = 2 * 60 * 1000;
 const TMDB_PRIMARY_TIMEOUT_MS = 8_000;
@@ -99,15 +106,9 @@ function isLocalhost(): boolean {
 }
 
 export function getBackupApiOrigin(): string {
-  if (typeof window !== "undefined") {
-    try {
-      const override = window.localStorage?.getItem(BACKUP_ORIGIN_OVERRIDE_KEY);
-      if (override) {
-        const normalized = normalizeOrigin(override);
-        if (normalized) return normalized;
-      }
-    } catch {}
-  }
+  // Only the build-time configured origin is trusted; a localStorage override
+  // would let any script on the page redirect API traffic (including history /
+  // favorites sync payloads) to an arbitrary host.
   return ENV_BACKUP_API_ORIGIN;
 }
 
@@ -617,7 +618,12 @@ async function fetchJsonWithLocalFallback<T>(
     opts.primaryTimeoutMs ?? getDefaultPrimaryTimeoutMs(path);
   const backupOrigin = getBackupApiOrigin();
 
-  if (isLocalhost() && canUseRemoteFallback && localTmdbConfigured === false) {
+  if (
+    isLocalhost() &&
+    canUseRemoteFallback &&
+    localTmdbConfigured === false &&
+    REMOTE_API_ORIGIN
+  ) {
     try {
       return await fetchJsonFromOrigin<T>(`${REMOTE_API_ORIGIN}${path}`, signal);
     } catch (err: any) {
@@ -733,7 +739,9 @@ async function fetchJsonWithLocalFallback<T>(
       } catch {}
       if (errData && !isConfiguredPayload(errData)) {
         localTmdbConfigured = false;
-        return fetchJsonFromOrigin<T>(`${REMOTE_API_ORIGIN}${path}`, signal);
+        if (REMOTE_API_ORIGIN) {
+          return fetchJsonFromOrigin<T>(`${REMOTE_API_ORIGIN}${path}`, signal);
+        }
       }
     }
     throw new Error(`HTTP ${res.status}`);
@@ -767,7 +775,9 @@ async function fetchJsonWithLocalFallback<T>(
     !isConfiguredPayload(data)
   ) {
     localTmdbConfigured = false;
-    return fetchJsonFromOrigin<T>(`${REMOTE_API_ORIGIN}${path}`, signal);
+    if (REMOTE_API_ORIGIN) {
+      return fetchJsonFromOrigin<T>(`${REMOTE_API_ORIGIN}${path}`, signal);
+    }
   }
 
   if (isLocalhost() && canUseRemoteFallback && isConfiguredPayload(data)) {

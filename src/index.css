@@ -5395,8 +5395,8 @@ svg {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 30px;
   font-weight: 700;
-  letter-spacing: 0.38em;
-  padding-left: 0.38em;
+  letter-spacing: 0.22em;
+  padding-left: 0.22em;
   color: #ffffff;
   user-select: text;
   -webkit-user-select: text;
@@ -5439,8 +5439,8 @@ svg {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 26px;
   font-weight: 700;
-  letter-spacing: 0.38em;
-  padding-left: 0.38em;
+  letter-spacing: 0.22em;
+  padding-left: 0.22em;
   text-align: center;
   outline: none;
   user-select: text;

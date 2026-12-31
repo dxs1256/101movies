@@ -36,6 +36,14 @@ import {
   verifyVodProxySignature,
 } from "./functions/_shared/vodProxySign";
 import {
+  normalizeDisabledSiteIds,
+  normalizeResolveKeyword,
+} from "./functions/_shared/resolveParams";
+import {
+  checkRateLimit,
+  getApiRateLimitPolicy,
+} from "./functions/_shared/rateLimit";
+import {
   configureVodSitesFromEnv,
   getTmdbCandidateMetadata,
   resolveStreamsForMedia,
@@ -60,6 +68,32 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json());
+
+  // Best-effort per-IP API rate limits (mirrors functions/api/_middleware.ts).
+  app.use("/api", (req, res, next) => {
+    const policy = getApiRateLimitPolicy(`/api${req.path}`);
+    if (!policy) return next();
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    const decision = checkRateLimit(
+      `api:${policy.bucket}:${ip}`,
+      policy.limit,
+      policy.windowMs
+    );
+    if (!decision.allowed) {
+      res
+        .status(429)
+        .set({
+          "Retry-After": String(decision.retryAfterSec),
+          "Cache-Control": "no-store",
+        })
+        .json({
+          error: "Too many requests",
+          retryAfterSec: decision.retryAfterSec,
+        });
+      return;
+    }
+    next();
+  });
 
   // TMDB Proxy helper delegating to shared Cloudflare/Node logic
   const fetchTmdb = async (
@@ -284,7 +318,11 @@ async function startServer() {
 
   app.post("/api/sync/pair", async (req, res) => {
     try {
-      const result = await handlePairSyncCode(localSyncEnv, req.body);
+      const result = await handlePairSyncCode(
+        localSyncEnv,
+        req.body,
+        req.ip || "unknown"
+      );
       res.setHeader("Cache-Control", "no-store");
       return res.status(result.status).json(result.body);
     } catch (err: any) {
@@ -296,10 +334,7 @@ async function startServer() {
 
   app.get("/api/sync/state", async (req, res) => {
     try {
-      const groupId = extractSyncGroupIdFromHeader(
-        req.get("authorization"),
-        req.query.groupId
-      );
+      const groupId = extractSyncGroupIdFromHeader(req.get("authorization"));
       const since = req.query.since ? String(req.query.since) : undefined;
       const result = await handleGetSyncState(localSyncEnv, groupId, since);
       res.setHeader("Cache-Control", "no-store");
@@ -397,26 +432,23 @@ async function startServer() {
   app.get("/api/vod/resolve", async (req, res) => {
     const type = req.query.type === "tv" ? "tv" : "movie";
     const tmdbId = String(req.query.id || "").trim();
-    if (!/^\d+$/.test(tmdbId)) {
+    if (!/^\d{1,20}$/.test(tmdbId)) {
       return res
         .status(400)
         .set("Cache-Control", "no-store")
         .json({ error: "Invalid TMDB id" });
     }
-    const customKeyword = req.query.wd ? String(req.query.wd) : undefined;
+    const customKeyword =
+      normalizeResolveKeyword(String(req.query.wd || "")) || undefined;
     const seasonParam = req.query.season ? String(req.query.season) : "";
     const parsedSeason = seasonParam ? parseInt(seasonParam, 10) : NaN;
     const seasonNumber =
       Number.isFinite(parsedSeason) && parsedSeason > 0 ? parsedSeason : undefined;
     const rawMode = String(req.query.raw || "") === "1";
     const bypassCache = req.query._r !== undefined;
-    const disabledStr = req.query.disabled ? String(req.query.disabled) : "";
-    const disabledSiteIds = disabledStr
-      ? disabledStr
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : [];
+    const disabledSiteIds = normalizeDisabledSiteIds(
+      req.query.disabled ? String(req.query.disabled) : ""
+    );
 
     try {
       const resolved = await resolveStreamsForMedia({
@@ -450,7 +482,13 @@ async function startServer() {
     const mode = "manifest";
     const signingSecret = getVodProxySigningSecret(process.env);
 
-    if (signingSecret) {
+    if (!signingSecret) {
+      return res
+        .status(503)
+        .set("Cache-Control", "no-store")
+        .json({ error: "VOD proxy is not configured", code: "proxy-secret-missing" });
+    }
+    {
       const fullReqUrl = new URL(req.originalUrl, reqOrigin);
       const signedOk = await verifyVodProxySignature(
         fullReqUrl,

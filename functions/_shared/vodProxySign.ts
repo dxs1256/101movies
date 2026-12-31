@@ -2,6 +2,7 @@ import type { VodResolveResponse } from "../../src/types";
 
 export const VOD_PROXY_SIGN_TTL_SEC = 72 * 3600;
 export const VOD_PROXY_MAX_FUTURE_SKEW_SEC = 300;
+export const VOD_PROXY_SECRET_MIN_LENGTH = 32;
 export type VodProxyVerifyReason = "sig-missing" | "sig-expired" | "sig-invalid";
 const SIGN_DOMAIN_PREFIX = "101movies:vod-proxy:v1:";
 
@@ -15,20 +16,23 @@ export interface VodProxySigner {
   signExactAuthQuery: (targetUrl: string, mode: VodProxyMode) => Promise<string>;
 }
 
+function acceptSigningSecret(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return trimmed.length >= VOD_PROXY_SECRET_MIN_LENGTH ? trimmed : "";
+}
+
+// Only the dedicated VOD_PROXY_SECRET is accepted. Public configuration values
+// (VOD_SITES_JSON, TMDB_API_KEY) must never be reused as an HMAC key: anyone
+// who can read the client bundle or wrangler.toml could forge signatures.
 export function getVodProxySigningSecret(env?: Record<string, any>): string {
-  const fromEnv =
-    env?.VOD_PROXY_SECRET || env?.TMDB_API_KEY || env?.VOD_SITES_JSON || "";
-  if (typeof fromEnv === "string" && fromEnv.trim()) {
-    return fromEnv.trim();
-  }
+  const fromEnv = acceptSigningSecret(env?.VOD_PROXY_SECRET);
+  if (fromEnv) return fromEnv;
   const fromProcess =
     typeof process !== "undefined"
-      ? process.env?.VOD_PROXY_SECRET ||
-        process.env?.TMDB_API_KEY ||
-        process.env?.VOD_SITES_JSON ||
-        ""
+      ? acceptSigningSecret(process.env?.VOD_PROXY_SECRET)
       : "";
-  return typeof fromProcess === "string" ? fromProcess.trim() : "";
+  return fromProcess;
 }
 
 export function getVodProxySecretFingerprint(secret: string): string {
@@ -108,7 +112,12 @@ export async function createVodProxySigner(
   exp?: number
 ): Promise<VodProxySigner | null> {
   const trimmed = typeof signingSecret === "string" ? signingSecret.trim() : "";
-  if (!trimmed || !getWebCrypto()?.subtle) return null;
+  if (
+    trimmed.length < VOD_PROXY_SECRET_MIN_LENGTH ||
+    !getWebCrypto()?.subtle
+  ) {
+    return null;
+  }
 
   const key = await importHmacKey(trimmed);
   const expSec =

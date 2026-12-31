@@ -187,6 +187,22 @@ export interface SyncCodeResponse {
   paired: boolean;
 }
 
+// 8-character code over a 32-symbol unambiguous alphabet (~40 bits).
+export const SYNC_CODE_LENGTH = 8;
+export const SYNC_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SYNC_CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+
+export function normalizeSyncCodeInput(raw: string): string {
+  return String(raw || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, SYNC_CODE_LENGTH);
+}
+
+export function isValidSyncCodeInput(raw: string): boolean {
+  return SYNC_CODE_RE.test(normalizeSyncCodeInput(raw));
+}
+
 interface CachedActiveSyncCode extends SyncCodeResponse {
   dataFingerprint: string;
 }
@@ -229,7 +245,7 @@ export function getCachedActiveSyncCode(
     if (
       !parsed ||
       typeof parsed.code !== "string" ||
-      !/^\d{4}$/.test(parsed.code) ||
+      !SYNC_CODE_RE.test(parsed.code) ||
       typeof parsed.groupId !== "string" ||
       !parsed.groupId ||
       typeof parsed.expiresAt !== "number" ||
@@ -303,10 +319,14 @@ function localizeServerSyncError(rawError: unknown, fallback: string): string {
     return "同步会话不存在或已过期。";
   }
   if (
+    normalized === "Please enter a valid pairing code." ||
     normalized === "Please enter a valid 4-digit code." ||
     normalized === "Please enter a 4-digit pairing code."
   ) {
     return t("sync.errFourDigits");
+  }
+  if (normalized === "Too many attempts. Please try again later.") {
+    return t("sync.errRateLimited");
   }
   return rawError;
 }
@@ -652,8 +672,8 @@ export async function pairWithSyncCode(
   rawCode: string,
   signal?: AbortSignal
 ): Promise<{ ok: boolean; error?: string }> {
-  const code = rawCode.replace(/\D/g, "");
-  if (!/^\d{4}$/.test(code)) {
+  const code = normalizeSyncCodeInput(rawCode);
+  if (!SYNC_CODE_RE.test(code)) {
     return { ok: false, error: t("sync.errFourDigits") };
   }
 
@@ -861,6 +881,8 @@ async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
     saved: payloadSaved,
     historyMode: effectiveHistoryMode,
     savedMode: effectiveSavedMode,
+    confirmReplace:
+      effectiveHistoryMode === "replace" || effectiveSavedMode === "replace",
   });
   let omittedSavedForKeepalive = false;
   if (opts.keepalive && payloadSaved !== undefined) {
@@ -878,6 +900,8 @@ async function executePushSync(opts: PushSyncOptions): Promise<boolean> {
         history: effectiveHistory,
         historyMode: effectiveHistoryMode,
         savedMode: effectiveSavedMode,
+        confirmReplace:
+          effectiveHistoryMode === "replace" || effectiveSavedMode === "replace",
       });
     }
   }

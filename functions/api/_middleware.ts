@@ -14,6 +14,12 @@ import {
   setNoStoreCacheHeaders,
 } from "../_shared/cacheHeaders";
 import { configureVodSitesFromEnv } from "../_shared/tvboxService";
+import { canonicalResolveQuery } from "../_shared/resolveParams";
+import {
+  checkRateLimit,
+  getApiRateLimitPolicy,
+  getClientIp,
+} from "../_shared/rateLimit";
 import {
   canFallbackToVodProxySignature,
   getVodProxySecretFingerprint,
@@ -45,21 +51,28 @@ function normalizeCacheKeyUrl(
   if (resolveSecretFingerprint && url.pathname.includes("/vod/resolve")) {
     normalized.searchParams.set("__ps", resolveSecretFingerprint);
   }
-  const sortedParams = Array.from(url.searchParams.entries())
-    .filter(([k]) => k !== "_r")
-    .sort((a, b) =>
-      a[0] === b[0]
-        ? a[1] < b[1]
+  if (url.pathname.includes("/vod/resolve")) {
+    // Only the canonical, server-relevant parameters take part in the cache key.
+    for (const [k, v] of canonicalResolveQuery(url)) {
+      normalized.searchParams.append(k, v);
+    }
+  } else {
+    const sortedParams = Array.from(url.searchParams.entries())
+      .filter(([k]) => k !== "_r" && !k.startsWith("__"))
+      .sort((a, b) =>
+        a[0] === b[0]
+          ? a[1] < b[1]
+            ? -1
+            : a[1] > b[1]
+            ? 1
+            : 0
+          : a[0] < b[0]
           ? -1
-          : a[1] > b[1]
-          ? 1
-          : 0
-        : a[0] < b[0]
-        ? -1
-        : 1
-    );
-  for (const [k, v] of sortedParams) {
-    normalized.searchParams.append(k, v);
+          : 1
+      );
+    for (const [k, v] of sortedParams) {
+      normalized.searchParams.append(k, v);
+    }
   }
   return normalized.toString();
 }
@@ -258,6 +271,24 @@ export const onRequest: PagesFunction = async (context) => {
     context.env as Record<string, any>
   );
 
+  // The VOD proxy is disabled until an operator provisions a dedicated,
+  // sufficiently long VOD_PROXY_SECRET. Never fall back to public values.
+  if (isVodProxy && !signingSecret) {
+    const headers = new Headers({
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow, noarchive",
+    });
+    applyApiCorsHeaders(headers, false, url.origin);
+    return new Response(
+      JSON.stringify({
+        error: "VOD proxy is not configured",
+        code: "proxy-secret-missing",
+      }),
+      { status: 503, headers }
+    );
+  }
+
   let allowedCorsOrigin = url.origin;
   if (!isOg) {
     const requireSignal = isVodProxy || !isLocalDevHost(url);
@@ -294,21 +325,17 @@ export const onRequest: PagesFunction = async (context) => {
         navErr.headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
         return navErr;
       }
-      if (signingSecret) {
-        const sigCheck = await verifyVodProxySignatureDetailed(
+      const sigCheck = await verifyVodProxySignatureDetailed(
+        url,
+        signingSecret,
+        true
+      );
+      if (!sigCheck.ok) {
+        return buildForbiddenResponse(
           url,
-          signingSecret,
-          true
+          sigCheck.reason || "sig-invalid",
+          allowedCorsOrigin
         );
-        if (!sigCheck.ok) {
-          return buildForbiddenResponse(
-            url,
-            sigCheck.reason || "sig-invalid",
-            allowedCorsOrigin
-          );
-        }
-      } else if (!guard.allowed) {
-        return buildForbiddenResponse(url, "origin-forbidden", allowedCorsOrigin);
       }
       ((context.data as Record<string, unknown>) ||= {}).vodProxyAuth = {
         allowedCorsOrigin,
@@ -331,6 +358,31 @@ export const onRequest: PagesFunction = async (context) => {
       status: 204,
       headers: optHeaders,
     });
+  }
+
+  const ratePolicy = getApiRateLimitPolicy(url.pathname);
+  if (ratePolicy) {
+    const decision = checkRateLimit(
+      `api:${ratePolicy.bucket}:${getClientIp(context.request)}`,
+      ratePolicy.limit,
+      ratePolicy.windowMs
+    );
+    if (!decision.allowed) {
+      const headers = new Headers({
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Retry-After": String(decision.retryAfterSec),
+        "X-Robots-Tag": "noindex, nofollow, noarchive",
+      });
+      applyApiCorsHeaders(headers, isOg, allowedCorsOrigin);
+      return new Response(
+        JSON.stringify({
+          error: "Too many requests",
+          retryAfterSec: decision.retryAfterSec,
+        }),
+        { status: 429, headers }
+      );
+    }
   }
 
   const isGet = context.request.method === "GET";

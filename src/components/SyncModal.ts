@@ -2,6 +2,7 @@ import { isZh, t } from "../i18n";
 import { icons } from "../icons";
 import {
   REUSABLE_SYNC_CODE_MIN_TTL_MS,
+  SYNC_CODE_LENGTH,
   checkPendingGroupPaired,
   clearCachedActiveSyncCode,
   disconnectSync,
@@ -9,6 +10,7 @@ import {
   getCachedActiveSyncCode,
   isDeviceSynced,
   isSyncPaused,
+  normalizeSyncCodeInput,
   pairWithSyncCode,
   requestSyncCode,
 } from "../sync";
@@ -137,11 +139,14 @@ export function openSyncModal(onClose: () => void): SyncModalController {
   const codeInput = document.createElement("input");
   codeInput.id = inputId;
   codeInput.type = "text";
-  codeInput.inputMode = "numeric";
-  codeInput.pattern = "[0-9]*";
-  codeInput.maxLength = 4;
+  codeInput.inputMode = "text";
+  codeInput.pattern = "[A-Za-z0-9]*";
+  codeInput.maxLength = SYNC_CODE_LENGTH;
   codeInput.autocomplete = "one-time-code";
-  codeInput.placeholder = "0000";
+  codeInput.setAttribute("autocapitalize", "characters");
+  codeInput.setAttribute("autocorrect", "off");
+  codeInput.setAttribute("spellcheck", "false");
+  codeInput.placeholder = "ABCD2345";
   codeInput.className = "sync-code-input tabular-nums";
   codeInput.setAttribute("aria-label", t("sync.pairAria"));
 
@@ -388,7 +393,7 @@ export function openSyncModal(onClose: () => void): SyncModalController {
     codeInput.value = "";
     renderMode();
     if (!alreadyTransitioned) {
-      // Generate a fresh 4-digit code tied to the newly joined group so user can add another device
+      // Generate a fresh pairing code tied to the newly joined group so the user can add another device
       void fetchFreshCode(true);
     }
   }
@@ -396,17 +401,17 @@ export function openSyncModal(onClose: () => void): SyncModalController {
   codeInput.addEventListener(
     "input",
     () => {
-      const digits = codeInput.value.replace(/\D/g, "").slice(0, 4);
-      if (codeInput.value !== digits) {
-        codeInput.value = digits;
+      const normalized = normalizeSyncCodeInput(codeInput.value);
+      if (codeInput.value !== normalized) {
+        codeInput.value = normalized;
       }
       if (pairError) {
         pairError = "";
         pairFeedback.textContent = t("sync.pairAutoHint");
         pairFeedback.className = "sync-feedback";
       }
-      if (digits.length === 4) {
-        void submitPairingCode(digits);
+      if (normalized.length === SYNC_CODE_LENGTH) {
+        void submitPairingCode(normalized);
       }
     },
     { signal }

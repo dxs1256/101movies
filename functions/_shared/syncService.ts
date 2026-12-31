@@ -5,13 +5,32 @@ import {
   RemoteD1Error,
   SyncStorageUnavailableError,
 } from "./remoteD1";
+import { checkRateLimit } from "./rateLimit";
 
 export const PAIRING_CODE_TTL_MS = 5 * 60 * 1000;
 const UNPAIRED_GROUP_TTL_MS = 24 * 60 * 60 * 1000;
+const SYNC_GROUP_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 const GROUP_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_HISTORY_ITEMS = 20;
 const MAX_SAVED_ITEMS = 60;
+const PAIR_RATE_LIMIT = 10;
+const PAIR_RATE_WINDOW_MS = 60_000;
+
+// 32-symbol unambiguous alphabet (no 0/O/1/I) -> 32^8 = 1,099,511,627,776 codes.
+export const SYNC_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const SYNC_CODE_LENGTH = 8;
+const SYNC_CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+
+export function normalizeSyncCode(raw: unknown): string {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+export function isValidSyncCode(raw: unknown): boolean {
+  return SYNC_CODE_RE.test(normalizeSyncCode(raw));
+}
 
 let lastSyncCleanupAt = 0;
 
@@ -320,10 +339,31 @@ function generateGroupId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function generateFourDigitCode(): string {
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  return String(buf[0] % 10000).padStart(4, "0");
+export function generateSyncCode(): string {
+  // 32 divides 256, so masking a random byte is uniform (no modulo bias).
+  const bytes = new Uint8Array(SYNC_CODE_LENGTH);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += SYNC_CODE_ALPHABET[bytes[i] & 31];
+  }
+  return out;
+}
+
+// Progress timestamps are client supplied; clamp them to server time so a
+// skewed or malicious clock cannot win merges forever with a future date.
+export function clampProgressTimestamps(
+  items: MediaItem[],
+  now = Date.now()
+): MediaItem[] {
+  return items.map((item) => {
+    const wp = item.watchProgress;
+    if (!wp || typeof wp.updatedAt !== "number" || !Number.isFinite(wp.updatedAt)) {
+      return item;
+    }
+    if (wp.updatedAt <= now) return item;
+    return { ...item, watchProgress: { ...wp, updatedAt: now } };
+  });
 }
 
 async function dbGetGroup(
@@ -441,9 +481,10 @@ async function dbDeleteExpiredCodes(env: SyncEnv, now: number): Promise<void> {
   await db.prepare("DELETE FROM sync_codes WHERE expires_at <= ?").bind(now).run();
 }
 
-async function dbDeleteStaleUnpairedGroups(
+async function dbDeleteStaleGroups(
   env: SyncEnv,
-  cutoff: number,
+  unpairedCutoff: number,
+  retentionCutoff: number,
   now: number
 ): Promise<void> {
   const db = resolveSyncDb(env);
@@ -456,7 +497,9 @@ async function dbDeleteStaleUnpairedGroups(
       }
     }
     for (const [k, v] of store.groups.entries()) {
-      if (v.paired === 0 && v.updated_at <= cutoff && !activeGroupIds.has(k)) {
+      const expiredUnpaired = v.paired === 0 && v.updated_at <= unpairedCutoff;
+      const pastRetention = v.updated_at <= retentionCutoff;
+      if ((expiredUnpaired || pastRetention) && !activeGroupIds.has(k)) {
         store.groups.delete(k);
       }
     }
@@ -465,15 +508,14 @@ async function dbDeleteStaleUnpairedGroups(
   await db
     .prepare(
       `DELETE FROM sync_groups
-       WHERE paired = 0
-         AND updated_at <= ?
+       WHERE ((paired = 0 AND updated_at <= ?) OR updated_at <= ?)
          AND NOT EXISTS (
            SELECT 1 FROM sync_codes
            WHERE sync_codes.group_id = sync_groups.group_id
              AND sync_codes.expires_at > ?
          )`
     )
-    .bind(cutoff, now)
+    .bind(unpairedCutoff, retentionCutoff, now)
     .run();
 }
 
@@ -574,7 +616,7 @@ async function dbInsertUniqueCode(
 ): Promise<string> {
   const db = resolveSyncDb(env);
   for (let attempt = 0; attempt < 15; attempt++) {
-    const code = generateFourDigitCode();
+    const code = generateSyncCode();
     if (!db) {
       const store = getMemoryStore();
       const existing = store.codes.get(code);
@@ -623,7 +665,7 @@ export async function readSyncJsonBody(
   maxBytes = 512_000
 ): Promise<
   | { ok: true; body: unknown }
-  | { ok: false; status: 413; error: string }
+  | { ok: false; status: 400 | 413; error: string }
 > {
   const lenHeader = request.headers.get("Content-Length");
   if (lenHeader) {
@@ -637,11 +679,11 @@ export async function readSyncJsonBody(
     if (new TextEncoder().encode(text).byteLength > maxBytes) {
       return { ok: false, status: 413, error: "Payload too large" };
     }
-    if (!text) return { ok: true, body: {} };
+    if (!text) return { ok: false, status: 400, error: "Invalid JSON body" };
     try {
       return { ok: true, body: JSON.parse(text) };
     } catch {
-      return { ok: true, body: {} };
+      return { ok: false, status: 400, error: "Invalid JSON body" };
     }
   }
   const reader = request.body.getReader();
@@ -661,9 +703,9 @@ export async function readSyncJsonBody(
     }
   } catch {
     await reader.cancel().catch(() => {});
-    return { ok: true, body: {} };
+    return { ok: false, status: 400, error: "Invalid JSON body" };
   }
-  if (total === 0) return { ok: true, body: {} };
+  if (total === 0) return { ok: false, status: 400, error: "Invalid JSON body" };
   const merged = new Uint8Array(total);
   let offset = 0;
   for (const c of chunks) {
@@ -674,7 +716,7 @@ export async function readSyncJsonBody(
   try {
     return { ok: true, body: JSON.parse(text) };
   } catch {
-    return { ok: true, body: {} };
+    return { ok: false, status: 400, error: "Invalid JSON body" };
   }
 }
 
@@ -715,8 +757,14 @@ export async function handleCreateSyncCode(
 
   const now = Date.now();
   let expiresAt = now + PAIRING_CODE_TTL_MS;
-  const incomingHistory = sanitizeMediaList(body.history, MAX_HISTORY_ITEMS);
-  const incomingSaved = sanitizeMediaList(body.saved, MAX_SAVED_ITEMS);
+  const incomingHistory = clampProgressTimestamps(
+    sanitizeMediaList(body.history, MAX_HISTORY_ITEMS),
+    now
+  );
+  const incomingSaved = clampProgressTimestamps(
+    sanitizeMediaList(body.saved, MAX_SAVED_ITEMS),
+    now
+  );
   const rawGroupId =
     headerGroupId && GROUP_ID_RE.test(headerGroupId.trim())
       ? headerGroupId.trim()
@@ -724,11 +772,8 @@ export async function handleCreateSyncCode(
       ? body.groupId.trim()
       : "";
   const requestedGroupId = GROUP_ID_RE.test(rawGroupId) ? rawGroupId : "";
-  const rawRenewCode =
-    typeof body.renewCode === "string"
-      ? body.renewCode.replace(/\D/g, "")
-      : "";
-  const requestedRenewCode = /^\d{4}$/.test(rawRenewCode) ? rawRenewCode : "";
+  const rawRenewCode = normalizeSyncCode(body.renewCode);
+  const requestedRenewCode = SYNC_CODE_RE.test(rawRenewCode) ? rawRenewCode : "";
 
   // Fail fast if sync storage is unavailable before building cleanup work
   resolveSyncDb(env);
@@ -737,7 +782,12 @@ export async function handleCreateSyncCode(
     lastSyncCleanupAt = now;
     const cleanupPromise = Promise.allSettled([
       dbDeleteExpiredCodes(env, now),
-      dbDeleteStaleUnpairedGroups(env, now - UNPAIRED_GROUP_TTL_MS, now),
+      dbDeleteStaleGroups(
+        env,
+        now - UNPAIRED_GROUP_TTL_MS,
+        now - SYNC_GROUP_RETENTION_MS,
+        now
+      ),
     ]);
     if (waitUntil) {
       try {
@@ -869,19 +919,36 @@ export async function handleCreateSyncCode(
 
 export async function handlePairSyncCode(
   env: SyncEnv,
-  rawBody: unknown
+  rawBody: unknown,
+  clientIp = "unknown"
 ): Promise<SyncHandlerResult> {
+  const rate = checkRateLimit(
+    `sync-pair:${clientIp}`,
+    PAIR_RATE_LIMIT,
+    PAIR_RATE_WINDOW_MS
+  );
+  if (!rate.allowed) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        error: "Too many attempts. Please try again later.",
+        retryAfterSec: rate.retryAfterSec,
+      },
+    };
+  }
+
   const body = (rawBody && typeof rawBody === "object" ? rawBody : {}) as {
     code?: unknown;
     history?: unknown;
     saved?: unknown;
   };
 
-  const code = String(body.code || "").replace(/\D/g, "");
-  if (!/^\d{4}$/.test(code)) {
+  const code = normalizeSyncCode(body.code);
+  if (!SYNC_CODE_RE.test(code)) {
     return {
       status: 400,
-      body: { ok: false, error: "Please enter a valid 4-digit code." },
+      body: { ok: false, error: "Please enter a valid pairing code." },
     };
   }
 
@@ -894,8 +961,14 @@ export async function handlePairSyncCode(
     };
   }
 
-  const incomingHistory = sanitizeMediaList(body.history, MAX_HISTORY_ITEMS);
-  const incomingSaved = sanitizeMediaList(body.saved, MAX_SAVED_ITEMS);
+  const incomingHistory = clampProgressTimestamps(
+    sanitizeMediaList(body.history, MAX_HISTORY_ITEMS),
+    now
+  );
+  const incomingSaved = clampProgressTimestamps(
+    sanitizeMediaList(body.saved, MAX_SAVED_ITEMS),
+    now
+  );
 
   let targetRow: SyncGroupRow | null = await dbGetGroup(env, codeRow.group_id);
   if (!targetRow) {
@@ -1003,6 +1076,7 @@ export async function handleUpdateSyncState(
     saved?: unknown;
     historyMode?: unknown;
     savedMode?: unknown;
+    confirmReplace?: unknown;
   };
 
   const groupId =
@@ -1015,18 +1089,34 @@ export async function handleUpdateSyncState(
     return { status: 400, body: { ok: false, error: "Invalid or missing groupId" } };
   }
 
+  const wantsReplace =
+    body.historyMode === "replace" || body.savedMode === "replace";
+  if (wantsReplace && body.confirmReplace !== true) {
+    return {
+      status: 400,
+      body: { ok: false, error: "Replace mode requires confirmation." },
+    };
+  }
+
   let row = await dbGetGroup(env, groupId);
   if (!row) {
     return { status: 404, body: { ok: false, error: "Sync group not found" } };
   }
 
+  const nowMs = Date.now();
   const incomingHistory =
     body.history !== undefined
-      ? sanitizeMediaList(body.history, MAX_HISTORY_ITEMS)
+      ? clampProgressTimestamps(
+          sanitizeMediaList(body.history, MAX_HISTORY_ITEMS),
+          nowMs
+        )
       : undefined;
   const incomingSaved =
     body.saved !== undefined
-      ? sanitizeMediaList(body.saved, MAX_SAVED_ITEMS)
+      ? clampProgressTimestamps(
+          sanitizeMediaList(body.saved, MAX_SAVED_ITEMS),
+          nowMs
+        )
       : undefined;
 
   let nextHistory: MediaItem[] = [];

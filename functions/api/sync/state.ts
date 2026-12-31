@@ -11,10 +11,9 @@ import {
 export const onRequestGet: PagesFunction<SyncEnv> = async (context) => {
   try {
     const url = new URL(context.request.url);
-    const groupId = extractSyncGroupId(
-      context.request,
-      url.searchParams.get("groupId")
-    );
+    // Group IDs are bearer credentials and must never be accepted from query
+    // strings (they leak into access logs and Referer headers).
+    const groupId = extractSyncGroupId(context.request);
     const since = url.searchParams.get("since");
     const syncEnv: SyncEnv = {
       ...context.env,
