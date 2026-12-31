@@ -584,6 +584,9 @@ function bootstrap() {
 
   initRouter(mainStage, (pathname) => {
     currentPath = pathname;
+    if (!pathname.startsWith("/player/")) {
+      document.title = "101Movies";
+    }
     if (bookmarkModalTimer !== null) {
       clearTimeout(bookmarkModalTimer);
       bookmarkModalTimer = null;
