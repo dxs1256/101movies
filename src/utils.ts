@@ -1101,7 +1101,7 @@ let preferHttpTmdbImages = false;
 /**
  * Detects Android devices whose system CA store predates ISRG Root X1 (Android <= 7.0)
  * or legacy Android WebViews (Chrome <= 55), allowing passive TMDB `<img>` elements to
- * fall back to `http://image.tmdb.org` after `https://` fails on existing APKs.
+ * fall back to `http://image.tmdb.org` after `https://` fails on legacy Android WebViews.
  */
 export function isLegacyAndroidCertEnvironment(): boolean {
   if (typeof navigator === "undefined") return false;
