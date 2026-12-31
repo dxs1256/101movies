@@ -28,7 +28,7 @@ function tizenClassicBundlePlugin(): Plugin {
       return html
         .replace(
           /<script\s+type="module"\s+crossorigin\s+src="([^"]+)"><\/script>/g,
-          '<script defer src="$1" onerror="window.__onBundleError&&window.__onBundleError()"></script>'
+          '<script defer src="$1" onerror="window.__onBundleError&&window.__onBundleError(this)"></script>'
         )
         .replace(
           /<link\s+rel="stylesheet"\s+crossorigin\s+href="([^"]+)">/g,
