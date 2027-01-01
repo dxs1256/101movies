@@ -190,9 +190,9 @@
     </script>
     
     <!-- Primary SEO Meta Tags -->
-    <title>101Movies | Simple Web Player for Phones, Desktops, and Smart TVs</title>
-    <meta name="title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
-    <meta name="description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, and 4 digit device sync." />
+    <title>101Movies | Web Player</title>
+    <meta name="title" content="101Movies | Web Player" />
+    <meta name="description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync." />
     <meta name="author" content="101Movies" />
     <meta name="robots" content="index, nofollow" />
     <script>
@@ -232,12 +232,21 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "101Movies",
-        "url": "https://101movies-8df.pages.dev/",
-        "description": "A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, and 4 digit device sync.",
-        "applicationCategory": "MultimediaApplication",
-        "operatingSystem": "Web, Desktop, Mobile, Smart TV"
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "101Movies",
+            "url": "https://101movies-8df.pages.dev/"
+          },
+          {
+            "@type": "WebApplication",
+            "name": "101Movies",
+            "url": "https://101movies-8df.pages.dev/",
+            "description": "Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync.",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Web, Desktop, Mobile, Smart TV"
+          }
+        ]
       }
     </script>
 
@@ -251,8 +260,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://101movies-8df.pages.dev/" />
     <meta property="og:site_name" content="101Movies" />
-    <meta property="og:title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
-    <meta property="og:description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, and 4 digit device sync." />
+    <meta property="og:title" content="101Movies | Web Player" />
+    <meta property="og:description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync." />
     <meta property="og:image" content="https://101movies-8df.pages.dev/og-image.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -262,8 +271,8 @@
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://101movies-8df.pages.dev/" />
-    <meta name="twitter:title" content="101Movies | Simple Web Player for Phones, Desktops, and Smart TVs" />
-    <meta name="twitter:description" content="A simple, ad free web player for phones, desktops, and Smart TVs. Works right in the browser with no sign up, supporting TV remotes, EN / 中文 switching, and 4 digit device sync." />
+    <meta name="twitter:title" content="101Movies | Web Player" />
+    <meta name="twitter:description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync." />
     <meta name="twitter:image" content="https://101movies-8df.pages.dev/og-image.png?v=5" />
   </head>
   <body>
@@ -271,8 +280,8 @@
     <div id="root">
       <main class="boot-shell">
         <h1>101Movies</h1>
-        <p class="boot-lead">A simple, ad free web player for phones, desktops, and Smart TVs.</p>
-        <p class="boot-sub">Works right in the browser with no sign up. Supports TV remotes, EN / 中文 switching, and 4 digit device sync.</p>
+        <p class="boot-lead">Runs in your browser on phone, desktop, or Smart TV with no sign up.</p>
+        <p class="boot-sub">Includes EN / 中文, TV remote, and sync.</p>
       </main>
     </div>
     <script type="module" src="/src/main.ts"></script>
