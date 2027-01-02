@@ -11,7 +11,7 @@ import { safePlay } from "../utils";
 import {
   createDanmakuOverlay,
   DanmakuOverlayController,
-  isDesktopDanmakuSupported,
+  isDanmakuCanvasSupported,
 } from "./DanmakuOverlay";
 import {
   createPlayerControls,
@@ -456,7 +456,7 @@ export function createHlsPlayer(
   let ptsAdDetector: TsPtsAdDetectorController | null = null;
   let surround: SurroundUpmixerController | null = null;
   let controls: PlayerControlsController | null = null;
-  const desktopDanmaku = isDesktopDanmakuSupported();
+  const danmakuSupported = isDanmakuCanvasSupported();
   const desktopUpscale = isDesktopUpscaleSupported();
   const desktopSeekPreview = isDesktopSeekPreviewSupported();
   let danmakuActive = Boolean(options.danmakuEnabled);
@@ -753,7 +753,7 @@ export function createHlsPlayer(
     }
   };
 
-  if (desktopDanmaku) {
+  if (danmakuSupported) {
     danmaku = createDanmakuOverlay({
       container,
       video,
@@ -838,7 +838,7 @@ export function createHlsPlayer(
       surround?.toggle();
     },
     isDanmakuAllowed: () =>
-      options.isDanmakuAllowed ? options.isDanmakuAllowed() : desktopDanmaku,
+    options.isDanmakuAllowed ? options.isDanmakuAllowed() : danmakuSupported,
     isDanmakuActive: () => danmakuActive,
     onToggleDanmaku: options.onToggleDanmaku,
     isPipSupported,
@@ -1392,7 +1392,7 @@ export function createHlsPlayer(
       isContainerFullscreen = true;
     } else if (!fsEl) {
       isContainerFullscreen = false;
-    } else if (fsEl === video && isContainerFullscreen && desktopDanmaku) {
+  } else if (fsEl === video && isContainerFullscreen && danmakuSupported) {
       exitingAllFullscreen = true;
       isContainerFullscreen = false;
       exitCurrentFullscreen();

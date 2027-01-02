@@ -10,14 +10,24 @@ const TOP_PIN_DURATION_SEC = 4.0;
 const MAX_TOP_PIN_LANES = 3;
 
 /**
- * Checks whether desktop read-only 2D Canvas danmaku should be offered.
- * Excludes phones, tablets, touch devices, and Smart TVs/Tizen.
+ * Checks whether the 2D Canvas danmaku overlay should be offered.
+ * Desktops qualify; modern touch devices (phones / tablets with a real
+ * multi-core engine) qualify too — the mobile top-bar overflow menu and
+ * the player control bar expose the same switch. Low-power Smart TVs /
+ * Tizen stay excluded for battery and CPU safety.
  */
-export function isDesktopDanmakuSupported(): boolean {
-  return (
-    isDesktopPointerEnvironment() &&
-    typeof HTMLCanvasElement !== "undefined"
-  );
+export function isDanmakuCanvasSupported(): boolean {
+  if (typeof HTMLCanvasElement === "undefined") return false;
+  if (isDesktopPointerEnvironment()) return true;
+  try {
+    const nav = navigator as Navigator & { maxTouchPoints?: number };
+    return (
+      (nav.maxTouchPoints || 0) > 0 &&
+      (nav.hardwareConcurrency || 0) >= 4
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function readDanmakuPreference(): boolean {

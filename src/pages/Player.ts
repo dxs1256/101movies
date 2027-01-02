@@ -3,7 +3,7 @@ import {
   prewarmStreamManifests,
 } from "../api";
 import {
-  isDesktopDanmakuSupported,
+  isDanmakuCanvasSupported,
   readDanmakuPreference,
   writeDanmakuPreference,
 } from "../components/DanmakuOverlay";
@@ -514,8 +514,8 @@ export function mount(
   backBtn.addEventListener("click", handleBack, { signal });
   backBtnWrap.appendChild(backBtn);
 
-  const desktopDanmakuSupported = isDesktopDanmakuSupported();
-  let danmakuPrefEnabled = desktopDanmakuSupported
+  const danmakuCanvasSupported = isDanmakuCanvasSupported();
+  let danmakuPrefEnabled = danmakuCanvasSupported
     ? readDanmakuPreference()
     : false;
   let autoNextEnabled = readAutoNextPreference();
@@ -525,7 +525,7 @@ export function mount(
   let loadedDanmakuComments: DanmakuTuple[] = [];
   let loadedDanmakuHasDetails = false;
 
-  const isDanmakuAllowedNow = () => desktopDanmakuSupported && isZh();
+  const isDanmakuAllowedNow = () => danmakuCanvasSupported && isZh();
   const isDanmakuEffectivelyOn = () =>
     isDanmakuAllowedNow() && danmakuPrefEnabled;
 
@@ -566,6 +566,140 @@ export function mount(
 
   nowPlayingWrap.append(nowPlayingBtn, nowPlayingPopover);
   backBtnWrap.appendChild(nowPlayingWrap);
+
+  // Mobile top-bar overflow (⋮): back / episodes / danmaku, leaving the
+  // title bar to the now-playing pill on touch devices.
+  const topOverflowWrap = document.createElement("div");
+  topOverflowWrap.className = "player-top-overflow";
+
+  const topOverflowBtn = document.createElement("button");
+  topOverflowBtn.type = "button";
+  topOverflowBtn.className = "player-top-overflow-btn";
+  topOverflowBtn.tabIndex = 0;
+  topOverflowBtn.setAttribute("aria-haspopup", "menu");
+  topOverflowBtn.setAttribute("aria-expanded", "false");
+  topOverflowBtn.setAttribute("aria-label", t("player.moreAria"));
+  topOverflowBtn.innerHTML =
+    '<span class="player-top-overflow-dots" aria-hidden="true">&#8942;</span>';
+
+  const topOverflowMenu = document.createElement("div");
+  topOverflowMenu.className = "player-top-overflow-menu no-scrollbar";
+  topOverflowMenu.setAttribute("role", "menu");
+  topOverflowMenu.hidden = true;
+
+  topOverflowWrap.append(topOverflowBtn, topOverflowMenu);
+  backBtnWrap.appendChild(topOverflowWrap);
+
+  let isTopOverflowOpen = false;
+
+  function closeTopOverflowMenu(): void {
+    isTopOverflowOpen = false;
+    topOverflowMenu.hidden = true;
+    topOverflowBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function appendTopOverflowItem(
+    label: string,
+    iconSvg: string,
+    onClick: () => void,
+    isActive = false
+  ): void {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = isActive
+      ? "player-top-overflow-item is-active"
+      : "player-top-overflow-item";
+    item.setAttribute("role", "menuitem");
+    item.innerHTML =
+      '<span class="player-top-overflow-item-icon" aria-hidden="true">' +
+      iconSvg +
+      '</span><span class="player-top-overflow-item-label">' +
+      escapeHtml(label) +
+      "</span>";
+    item.addEventListener("click", () => {
+      closeTopOverflowMenu();
+      onClick();
+    });
+    topOverflowMenu.appendChild(item);
+  }
+
+  function buildTopOverflowMenu(): void {
+    topOverflowMenu.replaceChildren();
+
+    appendTopOverflowItem(
+      t("player.back"),
+      icons.arrowLeft("", 16),
+      handleBack
+    );
+
+    const episodeTrigger = actionsRightEl.querySelector<HTMLElement>(
+      ".episodes-trigger-btn"
+    );
+    if (episodeTrigger) {
+      const derived = getDerivedState();
+      if (derived.episodes.length > 0) {
+        appendTopOverflowItem(
+          t("player.episodes"),
+          icons.layers("", 16),
+          () => {
+            episodeTrigger.click();
+            episodeTrigger.scrollIntoView({
+              behavior: "smooth",
+              block: "nearest",
+            });
+          }
+        );
+      }
+    }
+
+    if (danmakuCanvasSupported && isZh() && isPlaying) {
+      appendTopOverflowItem(
+        t("player.danmaku"),
+        icons.danmaku("", 16),
+        () => {
+          toggleDanmaku();
+        },
+        danmakuPrefEnabled
+      );
+    }
+  }
+
+  topOverflowBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      if (isTopOverflowOpen) {
+        closeTopOverflowMenu();
+        return;
+      }
+      buildTopOverflowMenu();
+      isTopOverflowOpen = true;
+      topOverflowMenu.hidden = false;
+      topOverflowBtn.setAttribute("aria-expanded", "true");
+    },
+    { signal }
+  );
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!isTopOverflowOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(".player-top-overflow")) return;
+      closeTopOverflowMenu();
+    },
+    { signal }
+  );
+
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Escape" && isTopOverflowOpen) {
+        closeTopOverflowMenu();
+      }
+    },
+    { signal }
+  );
 
   let renderedNowPlayingCover = "__init__";
   let nowPlayingCoverGen = 0;
