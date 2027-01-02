@@ -2706,21 +2706,24 @@ export function mount(
       const infoSkel = document.createElement("div");
       infoSkel.className = "player-info";
       infoSkel.innerHTML = `
-        <div class="animate-pulse" style="height:40px;width:min(420px,75%);border-radius:12px;background:rgba(255,255,255,0.06);margin-bottom:14px"></div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-          <div class="animate-pulse" style="height:18px;width:48px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
-          <div class="animate-pulse" style="height:18px;width:32px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
-          <div class="animate-pulse" style="height:18px;width:56px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
-          <div class="animate-pulse" style="height:18px;width:112px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
-          <div class="animate-pulse" style="height:18px;width:220px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px;max-width:48rem">
-          <div class="animate-pulse" style="height:16px;width:100%;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
-          <div class="animate-pulse" style="height:16px;width:66%;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
-        </div>
-        <div style="display:flex;gap:10px;margin-top:16px">
-          <div class="animate-pulse" style="height:38px;width:96px;border-radius:9999px;background:rgba(255,255,255,0.06)"></div>
-          <div class="animate-pulse" style="height:38px;width:92px;border-radius:9999px;background:rgba(255,255,255,0.06)"></div>
+        <div class="player-info-main animate-pulse">
+          <div style="height:40px;width:min(420px,75%);border-radius:12px;background:rgba(255,255,255,0.06);margin-bottom:14px"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+            <div style="height:18px;width:48px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
+            <div style="height:18px;width:32px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
+            <div style="height:18px;width:56px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
+            <div style="height:18px;width:112px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
+            <div style="height:18px;width:220px;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;max-width:48rem">
+            <div style="height:16px;width:100%;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
+            <div style="height:16px;width:66%;border-radius:6px;background:rgba(255,255,255,0.05)"></div>
+          </div>
+          <div class="player-info-actions">
+            <div class="player-skel-action-pill" style="width:96px"></div>
+            <div class="player-skel-action-pill" style="width:92px"></div>
+            <div class="player-skel-action-pill" style="width:100px"></div>
+          </div>
         </div>
       `;
 

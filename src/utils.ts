@@ -547,12 +547,13 @@ export function renderSkeletonCards(grid: HTMLElement, count: number): void {
   const frag = document.createDocumentFragment();
   for (let i = 0; i < count; i++) {
     const card = document.createElement("div");
-    card.className = "media-card";
+    card.className = "media-card media-card--skeleton animate-pulse";
+    card.setAttribute("aria-hidden", "true");
     card.innerHTML = `
-      <div class="skeleton-poster animate-pulse"></div>
-      <div class="media-card-meta" style="gap: 4px;">
-        <div class="skeleton-title animate-pulse"></div>
-        <div class="skeleton-year animate-pulse"></div>
+      <div class="skeleton-poster"></div>
+      <div class="media-card-meta">
+        <div class="skeleton-title"></div>
+        <div class="skeleton-year"></div>
       </div>
     `;
     frag.appendChild(card);

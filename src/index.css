@@ -1671,28 +1671,6 @@ svg {
   transition: border-color 300ms ease-out, box-shadow 200ms ease-out;
 }
 
-@keyframes posterShimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-.media-card-poster.is-loading {
-  background-image: linear-gradient(110deg, #111111 30%, #1c1c1c 50%, #111111 70%);
-  background-size: 200% 100%;
-  animation: posterShimmer 1.4s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .media-card-poster.is-loading {
-    animation: none;
-    background-image: none;
-  }
-}
-
 @media (hover: hover) {
   .media-card:hover .media-card-poster {
     border-color: rgba(255, 255, 255, 0.3);
@@ -2033,6 +2011,17 @@ svg {
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse {
+    animation: none;
+  }
+}
+
+.media-card--skeleton {
+  pointer-events: none;
+  cursor: default;
+}
+
 .skeleton-poster {
   width: 100%;
   flex: 1 1 0%;
@@ -2043,14 +2032,15 @@ svg {
 }
 
 .skeleton-title {
-  height: 14px;
+  height: 15px;
   width: 75%;
   border-radius: 4px;
   background-color: rgba(255, 255, 255, 0.05);
 }
 
 .skeleton-year {
-  height: 12px;
+  margin: 2px 0 0 0;
+  height: 14px;
   width: 33.333%;
   border-radius: 4px;
   background-color: rgba(255, 255, 255, 0.05);
@@ -2062,11 +2052,11 @@ svg {
   }
 
   .skeleton-title {
-    height: 16px;
+    height: 20px;
   }
 
   .skeleton-year {
-    height: 14px;
+    height: 18px;
   }
 }
 
@@ -3877,6 +3867,13 @@ svg {
   margin-top: 12px;
 }
 
+.player-skel-action-pill {
+  height: 38px;
+  border-radius: 9999px;
+  background-color: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
 .watch-later-btn,
 .imdb-btn,
 .douban-btn {
@@ -4010,8 +4007,15 @@ svg {
 
   .watch-later-btn,
   .imdb-btn,
-  .douban-btn {
+  .douban-btn,
+  .player-skel-action-pill {
     height: 42px;
+  }
+
+  .watch-later-btn,
+  .similar-btn,
+  .imdb-btn,
+  .douban-btn {
     font-size: 14px;
     padding: 0 16px;
   }
