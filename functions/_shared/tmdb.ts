@@ -315,8 +315,8 @@ export function getRegionalCategoryConfig(
         popMinVotes: type === "movie" ? 15 : 10,
         discoverMinVotes: type === "movie" ? 10 : 5,
         filterMinVotes: type === "movie" ? 5 : 3,
-        // Exclude anime + news/reality/talk on JP TV so it surfaces J-dramas without duplicating Animation
-        withoutGenres: type === "tv" ? "16,10763,10764,10767" : "",
+        // Exclude anime on JP movies & TV (plus news/reality/talk on TV) so anime stays under Animation
+        withoutGenres: type === "tv" ? "16,10763,10764,10767" : "16",
       };
     case "kr":
       return {

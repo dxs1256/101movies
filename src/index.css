@@ -1856,8 +1856,6 @@ svg {
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 9999px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   z-index: 20;
   opacity: 0;
   display: flex;
@@ -3923,8 +3921,6 @@ svg {
   background-color: rgba(23, 23, 23, 0.75);
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 @media (hover: hover) {
