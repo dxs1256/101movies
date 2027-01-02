@@ -5,9 +5,9 @@ import {
   shouldShowBookmarkModal,
   type BookmarkModalController,
 } from "./components/BookmarkModal";
-import { getLang, setLang, t, type I18nKey, type UiLang } from "./i18n";
+import { t, type I18nKey } from "./i18n";
 import { icons } from "./icons";
-import { initRouter, remountCurrentRoute } from "./router";
+import { initRouter } from "./router";
 import { pullSyncState } from "./sync";
 import {
   applyIndicatorPosition,
@@ -397,101 +397,11 @@ function bootstrap() {
     return { a, labelEl, item };
   });
 
-  // Desktop/TV sliding EN | 中 language pill (hidden on mobile < 640px via CSS)
-  const LANG_OPTIONS: { id: UiLang; label: string; ariaKey: I18nKey }[] = [
-    { id: "en", label: "EN", ariaKey: "lang.switchToEn" },
-    { id: "zh", label: "中", ariaKey: "lang.switchToZh" },
-  ];
-
-  const langToggle = document.createElement("div");
-  langToggle.className = "lang-toggle";
-  langToggle.setAttribute("role", "tablist");
-  langToggle.setAttribute("aria-label", t("lang.aria"));
-
-  const langIndicator = document.createElement("div");
-  langIndicator.className = "lang-toggle-indicator";
-  langIndicator.setAttribute("aria-hidden", "true");
-  langToggle.appendChild(langIndicator);
-
   let currentPath = window.location.pathname || "/";
   let navInitialized = false;
-  let dragSuppressUntil = 0;
   let bookmarkModalTimer: ReturnType<typeof setTimeout> | null = null;
   let activeBookmarkModal: BookmarkModalController | null = null;
-  const langBtns = new Map<UiLang, HTMLButtonElement>();
-
-  const applyLanguage = (nextLang: UiLang) => {
-    const hadFocusInLangToggle = Boolean(
-      document.activeElement && langToggle.contains(document.activeElement)
-    );
-    if (!setLang(nextLang)) return;
-    updateBottomNav();
-    if (!currentPath.startsWith("/player/")) {
-      remountCurrentRoute();
-    }
-    if (hadFocusInLangToggle) {
-      langBtns.get(nextLang)?.focus({ preventScroll: true });
-    }
-  };
-
-  LANG_OPTIONS.forEach((opt) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "lang-toggle-btn";
-    btn.setAttribute("role", "tab");
-    btn.tabIndex = 0;
-    btn.dataset.lang = opt.id;
-    btn.setAttribute("aria-label", t(opt.ariaKey));
-    btn.innerHTML = `<span class="lang-toggle-btn-label">${opt.label}</span>`;
-    btn.addEventListener("click", () => {
-      if (Date.now() < dragSuppressUntil) return;
-      applyLanguage(opt.id);
-    });
-    langBtns.set(opt.id, btn);
-    langToggle.appendChild(btn);
-  });
-
-  let langMouseStartX: number | null = null;
-  langToggle.addEventListener("mousedown", (e: MouseEvent) => {
-    langMouseStartX = e.clientX;
-  });
-  window.addEventListener("mouseup", (e: MouseEvent) => {
-    if (langMouseStartX === null) return;
-    const dx = e.clientX - langMouseStartX;
-    langMouseStartX = null;
-    if (Math.abs(dx) >= 16) {
-      dragSuppressUntil = Date.now() + 250;
-      applyLanguage(dx > 0 ? "zh" : "en");
-    }
-  });
-
-  let langTouchStartX: number | null = null;
-  let langTouchStartY: number | null = null;
-  langToggle.addEventListener(
-    "touchstart",
-    (e: TouchEvent) => {
-      langTouchStartX = e.touches[0].clientX;
-      langTouchStartY = e.touches[0].clientY;
-    },
-    { passive: true }
-  );
-  langToggle.addEventListener(
-    "touchend",
-    (e: TouchEvent) => {
-      if (langTouchStartX === null || langTouchStartY === null) return;
-      const dx = e.changedTouches[0].clientX - langTouchStartX;
-      const dy = e.changedTouches[0].clientY - langTouchStartY;
-      langTouchStartX = null;
-      langTouchStartY = null;
-      if (Math.abs(dx) >= 16 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-        dragSuppressUntil = Date.now() + 300;
-        applyLanguage(dx > 0 ? "zh" : "en");
-      }
-    },
-    { passive: true }
-  );
-
-  bottomNavWrap.append(bottomNav, langToggle);
+  bottomNavWrap.append(bottomNav);
   shell.append(bottomNavWrap, mainStage);
   rootEl.replaceChildren(shell);
 
@@ -518,7 +428,7 @@ function bootstrap() {
           Math.min(
             maxNavTabW,
             Math.floor(
-              (window.innerWidth - (isCompactDesk ? 166 : 190)) / navTabCount
+              (window.innerWidth - (isCompactDesk ? 66 : 78)) / navTabCount
             )
           )
         );
@@ -541,24 +451,6 @@ function bootstrap() {
       a.classList.toggle("is-active", isActive);
     });
 
-    const activeLang = getLang();
-    const langIdx = activeLang === "zh" ? 1 : 0;
-    const langBtnW = metrics.langBtnW;
-    langToggle.setAttribute("aria-label", t("lang.aria"));
-    applyIndicatorPosition(
-      langIndicator,
-      `translate3d(${langIdx * (langBtnW + 4)}px, 0, 0)`,
-      animate,
-      langBtnW
-    );
-    LANG_OPTIONS.forEach((opt) => {
-      const btn = langBtns.get(opt.id);
-      if (!btn) return;
-      const active = opt.id === activeLang;
-      btn.setAttribute("aria-label", t(opt.ariaKey));
-      btn.setAttribute("aria-selected", String(active));
-      btn.classList.toggle("is-active", active);
-    });
   }
 
   const handleViewportSync = () => {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
@@ -120,16 +120,7 @@
           };
           return m[g] || c;
         }
-        var isZhLang = false;
-        try {
-          var storedLang = window.localStorage ? window.localStorage.getItem("ui_lang") : null;
-          if (storedLang === "zh") {
-            isZhLang = true;
-          } else if (storedLang !== "en" && typeof navigator !== "undefined") {
-            var navLang = (navigator.languages && navigator.languages[0]) || navigator.language || "";
-            isZhLang = /^zh\b/i.test(String(navLang).trim());
-          }
-        } catch (e) {}
+        var isZhLang = true;
         function resolveGenre(t, c) {
           if (!c || c === "all") return "";
           var g = String(c).toLowerCase().trim();
@@ -190,9 +181,9 @@
     </script>
     
     <!-- Primary SEO Meta Tags -->
-    <title>101Movies | Web Player</title>
-    <meta name="title" content="101Movies | Web Player" />
-    <meta name="description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync." />
+    <title>101Movies | 在线观影</title>
+    <meta name="title" content="101Movies | 在线观影" />
+    <meta name="description" content="纯中文在线观影站：手机、桌面、智能电视浏览器直接播放，无需注册，支持电视遥控与多端同步。" />
     <meta name="author" content="101Movies" />
     <meta name="robots" content="index, nofollow" />
     <script>
@@ -242,7 +233,7 @@
             "@type": "WebApplication",
             "name": "101Movies",
             "url": "https://101movies-8df.pages.dev/",
-            "description": "Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync.",
+      "description": "纯中文在线观影站：手机、桌面、智能电视浏览器直接播放，无需注册，支持电视遥控与多端同步。",
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Web, Desktop, Mobile, Smart TV"
           }
@@ -260,8 +251,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://101movies-8df.pages.dev/" />
     <meta property="og:site_name" content="101Movies" />
-    <meta property="og:title" content="101Movies | Web Player" />
-    <meta property="og:description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync." />
+    <meta property="og:title" content="101Movies | 在线观影" />
+    <meta property="og:description" content="纯中文在线观影站：手机、桌面、智能电视浏览器直接播放，无需注册，支持电视遥控与多端同步。" />
     <meta property="og:image" content="https://101movies-8df.pages.dev/og-image.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -271,8 +262,8 @@
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://101movies-8df.pages.dev/" />
-    <meta name="twitter:title" content="101Movies | Web Player" />
-    <meta name="twitter:description" content="Runs in your browser on phone, desktop, or Smart TV with no sign up. Includes EN / 中文, TV remote, and sync." />
+    <meta name="twitter:title" content="101Movies | 在线观影" />
+    <meta name="twitter:description" content="纯中文在线观影站：手机、桌面、智能电视浏览器直接播放，无需注册，支持电视遥控与多端同步。" />
     <meta name="twitter:image" content="https://101movies-8df.pages.dev/og-image.png?v=5" />
   </head>
   <body>
@@ -280,8 +271,8 @@
     <div id="root">
       <main class="boot-shell">
         <h1>101Movies</h1>
-        <p class="boot-lead">Runs in your browser on phone, desktop, or Smart TV with no sign up.</p>
-        <p class="boot-sub">Includes EN / 中文, TV remote, and sync.</p>
+        <p class="boot-lead">手机、桌面与智能电视的浏览器直接打开即看，无需注册。</p>
+        <p class="boot-sub">纯中文界面，支持电视遥控与多端同步。</p>
       </main>
     </div>
     <script type="module" src="/src/main.ts"></script>

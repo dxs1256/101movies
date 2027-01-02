@@ -2,42 +2,25 @@ import { MEDIA_CATEGORIES, type MediaCategoryOption } from "./types";
 
 export type UiLang = "en" | "zh";
 
-const UI_LANG_STORAGE_KEY = "ui_lang";
-
-export function detectBrowserLang(): UiLang {
-  if (typeof navigator === "undefined") return "en";
-  try {
-    const primary =
-      (Array.isArray(navigator.languages) && navigator.languages[0]) ||
-      navigator.language ||
-      "";
-    return /^zh\b/i.test(String(primary).trim()) ? "zh" : "en";
-  } catch {
-    return "en";
-  }
-}
-
-export function resolveInitialLang(): UiLang {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage?.getItem(UI_LANG_STORAGE_KEY);
-      if (stored === "en" || stored === "zh") {
-        return stored;
-      }
-    } catch {}
-  }
-  return detectBrowserLang();
-}
-
-let currentLang: UiLang = resolveInitialLang();
+// The UI is Simplified Chinese only. The union keeps "en" because the
+// episode-label matcher still normalizes English source labels; nothing
+// user-facing switches languages anymore.
+let currentLang: UiLang = "zh";
 const listeners = new Set<(lang: UiLang) => void>();
 
-export function syncDocumentLang(lang: UiLang = currentLang): void {
+export function syncDocumentLang(): void {
   if (typeof document === "undefined" || !document.documentElement) return;
-  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.documentElement.lang = "zh-CN";
 }
 
-syncDocumentLang(currentLang);
+syncDocumentLang();
+
+// Clean up any language preference left over from the bilingual era.
+try {
+  if (typeof window !== "undefined" && window.localStorage) {
+    window.localStorage.removeItem("ui_lang");
+  }
+} catch {}
 
 export function getLang(): UiLang {
   return currentLang;
@@ -45,28 +28,6 @@ export function getLang(): UiLang {
 
 export function isZh(): boolean {
   return currentLang === "zh";
-}
-
-export function setLang(next: UiLang): boolean {
-  if (next !== "en" && next !== "zh") return false;
-  try {
-    if (typeof window !== "undefined") {
-      window.localStorage?.setItem(UI_LANG_STORAGE_KEY, next);
-    }
-  } catch {}
-
-  const changed = next !== currentLang;
-  currentLang = next;
-  syncDocumentLang(next);
-
-  if (changed) {
-    listeners.forEach((fn) => {
-      try {
-        fn(next);
-      } catch {}
-    });
-  }
-  return changed;
 }
 
 export function onLangChange(
@@ -104,10 +65,7 @@ const CATEGORY_ZH_MAP: Record<string, string> = {
   romance: "爱情",
 };
 
-export function getLocalizedCategories(
-  lang: UiLang = currentLang
-): MediaCategoryOption[] {
-  if (lang !== "zh") return MEDIA_CATEGORIES;
+export function getLocalizedCategories(): MediaCategoryOption[] {
   return MEDIA_CATEGORIES.map((cat) => ({
     id: cat.id,
     label: CATEGORY_ZH_MAP[cat.id] || cat.label,
@@ -145,10 +103,8 @@ export const TMDB_GENRE_ZH_MAP: Record<number, string> = {
 };
 
 export function getLocalizedGenreName(
-  genre: { id: number; name: string },
-  lang: UiLang = currentLang
+  genre: { id: number; name: string }
 ): string {
-  if (lang !== "zh") return genre.name;
   return TMDB_GENRE_ZH_MAP[genre.id] || genre.name;
 }
 
@@ -210,215 +166,6 @@ export function formatEpisodeLabel(
 }
 
 const MESSAGES = {
-  en: {
-    "nav.aria": "Primary Navigation",
-    "nav.trending": "Trending",
-    "nav.rankings": "Rankings",
-    "nav.history": "History",
-    "nav.saved": "Saved",
-    "nav.search": "Search",
-    "lang.aria": "Language switcher",
-    "lang.switchToEn": "Switch interface language to English",
-    "lang.switchToZh": "Switch interface language to Simplified Chinese",
-    "type.all": "All",
-    "type.movies": "Movies",
-    "type.shows": "Shows",
-    "type.movieSingular": "Movie",
-    "type.showSingular": "Show",
-    "type.tvSeriesLabel": "TV Series",
-    "type.aria": "Content Type",
-    "common.untitled": "Untitled",
-    "common.prevPage": "Previous page",
-    "common.nextPage": "Next page",
-    "common.scrollCatsLeft": "Scroll categories left",
-    "common.scrollCatsRight": "Scroll categories right",
-    "common.scrollYearsNew": "Scroll to newer years",
-    "common.scrollYearsOld": "Scroll to older years",
-    "home.errorTitle": "Unable to load titles",
-    "home.errorDesc": "Tap the selected category again to retry.",
-    "home.emptyTitle": "No titles found",
-    "home.emptyDesc": "Try switching categories or media type.",
-    "rankings.errorTitle": "Unable to load rankings for {year}",
-    "rankings.errorDesc": "Tap the active year or category again to retry.",
-    "rankings.emptyTitle": "No rankings found for {year}",
-    "rankings.emptyDesc": "Try selecting a different year or switching categories.",
-    "search.placeholder": "Movies, shows, actors...",
-    "search.aria": "Search movies, shows, and actors",
-    "search.clearAria": "Clear search",
-    "search.emptyHint": "Type to search movies and shows...",
-    "search.statsUpdated": "UPDATED HOURLY",
-    "search.statsTraffic": "7-DAY TRAFFIC",
-    "search.statsViews": "Views",
-    "search.statsVisitors": "Visitors",
-    "search.contactTitle": "Contact",
-    "search.copyEmailAria": "Copy email address",
-    "search.copied": "Copied",
-    "search.bookmarkBadge": "Bookmark",
-    "search.bookmarkAria": "Open permanent bookmark page 101go.pages.dev",
-    "search.noResultsTitle": "No movies or shows found for “{query}”",
-    "search.noResultsDesc": "Check your spelling or try a different keyword.",
-    "search.errorTitle": "Search unavailable",
-    "search.errorDesc": "Check your connection or try again in a moment.",
-    "collection.sync": "Sync",
-    "collection.synced": "Synced",
-    "collection.syncPaused": "Paused",
-    "collection.syncAriaOff": "Sync across devices",
-    "collection.syncAriaOn": "Device sync active",
-    "collection.syncAriaPaused": "Device sync paused due to daily limit",
-    "collection.clear": "Clear",
-    "history.filterAria": "History Filter",
-    "history.clearTitle": "Clear History",
-    "history.removeLabel": "Remove from history",
-    "history.emptyAllTitle": "No watch history yet",
-    "history.emptyAllDesc":
-      "Start watching a movie or show to pick up right where you left off.",
-    "history.emptyMoviesTitle": "No movies in watch history",
-    "history.emptyShowsTitle": "No shows in watch history",
-    "history.emptyFilteredDesc":
-      "Try switching the filter tab or watching more titles.",
-    "saved.filterAria": "Saved Filter",
-    "saved.clearTitle": "Clear Saved",
-    "saved.removeLabel": "Remove from saved",
-    "saved.emptyAllTitle": "No saved titles yet",
-    "saved.emptyAllDesc":
-      "Open any movie or show and click Save to add it here.",
-    "saved.emptyMoviesTitle": "No saved movies",
-    "saved.emptyShowsTitle": "No saved shows",
-    "saved.emptyFilteredDesc":
-      "Try switching the filter tab or saving more titles from their detail page.",
-    "sync.title": "Device Sync",
-    "sync.closeAria": "Close sync dialog",
-    "sync.subtitleSynced": "History & Saved stay synced in real time",
-    "sync.subtitleUnpaired":
-      "Sync History & Saved without creating an account",
-    "sync.bannerSynced": "Synced across your devices",
-    "sync.bannerPaused": "Sync paused · resumes after {time}",
-    "sync.labelAddDevice": "Add another device",
-    "sync.labelThisDevice": "This device's code",
-    "sync.generating": "Generating...",
-    "sync.expiresIn": "Expires in {time}",
-    "sync.codeExpired": "Code expired",
-    "sync.refreshCode": "Generate new code",
-    "sync.hintSynced": "Enter this code on another device to add it to sync",
-    "sync.hintUnpaired": "Enter this code on your other device",
-    "sync.pairLabel": "Enter code from another device",
-    "sync.pairAria": "Enter 8-character pairing code",
-    "sync.pairAutoHint": "Auto-submits once all 8 characters are entered",
-    "sync.pairing": "Pairing and merging lists...",
-    "sync.stop": "Stop Syncing",
-    "sync.keep": "Keep local copy",
-    "sync.clearDisconnect": "Clear & disconnect",
-    "sync.errFetch": "Could not reach sync server.",
-    "sync.errInvalidCode": "Invalid or expired pairing code.",
-    "sync.errFourDigits": "Please enter a valid 8-character pairing code (letters and digits).",
-    "sync.errRateLimited": "Too many attempts. Please try again in a minute.",
-    "sync.errCreateFailed": "Failed to generate pairing code",
-    "sync.errDailyLimit": "Daily sync limit reached. Try again after {time}.",
-    "sync.errNetworkPair": "Network error while pairing. Please try again.",
-    "player.back": "Back",
-    "player.backAria": "Go back",
-    "player.infoOpenAria": "Show title details",
-    "player.seasonCountSingle": "1 season",
-    "player.seasonsCount": "{count} seasons",
-    "player.upscale": "Upscale",
-    "player.upscaleAria": "AI Upscale",
-    "player.surround51Aria": "5.1 Surround",
-    "player.surround71Aria": "7.1 Surround",
-    "player.danmaku": "Danmaku",
-    "player.danmakuAriaOn": "Danmaku (D)",
-    "player.danmakuAriaOff": "Danmaku (D)",
-    "player.enterFullscreenAria": "Fullscreen (F)",
-    "player.exitFullscreenAria": "Exit Fullscreen (F)",
-    "player.enterPipAria": "Picture in Picture",
-    "player.exitPipAria": "Exit Picture in Picture",
-    "player.playAria": "Play (Space)",
-    "player.pauseAria": "Pause (Space)",
-    "player.nextEpisodeAria": "Next Episode",
-    "player.muteAria": "Mute (M)",
-    "player.unmuteAria": "Unmute (M)",
-    "player.volumeAria": "Volume",
-    "player.seekAria": "Seek timeline",
-    "player.endsAt": "Ends {time}",
-  "player.speedAria": "Speed",
-  "player.moreAria": "More controls",
-  "player.gestureSeekBackShort": "-10s",
-  "player.gestureSeekForwardShort": "+10s",
-  "player.gestureSecondsUnit": "s",
-  "player.gestureVolume": "Volume {val}%",
-  "player.gestureBrightness": "Brightness {val}%",
-  "player.gestureSpeedBoost": "Speed {rate}x",
-    "player.speed": "Speed",
-    "player.upscaleLabel": "AI Upscale",
-    "player.save": "Save",
-    "player.saved": "Saved",
-    "player.imdbAria": "Open IMDb page",
-    "player.episodes": "Episodes",
-    "player.seasonEpisodes": "S{season} · Episodes",
-    "player.seasonName": "Season {season}",
-    "player.selectEpisode": "Episodes",
-    "player.selectSeasonEpisode": "Season & Episode",
-    "player.epsCount": "{count} eps",
-    "player.sortNewestAria": "Show newest episodes first",
-    "player.sortOldestAria": "Show oldest episodes first",
-    "player.autoNext": "Auto Next",
-    "player.autoNextAriaOn": "Auto-play next episode: On",
-    "player.autoNextAriaOff": "Auto-play next episode: Off",
-    "player.closeEpisodesAria": "Close episodes",
-    "player.noStreams": "No playable streams found from enabled sources.",
-    "player.streamInterrupted": "Stream interrupted. Retry this server or switch to another.",
-    "player.nextServer": "Next Server",
-    "player.retry": "Retry",
-    "player.prevServersAria": "Previous servers",
-    "player.nextServersAria": "Next servers",
-    "player.highPing": "High Ping",
-    "player.minutes": "{mins} min",
-    "player.resume": "Resume",
-    "player.resumeAt": "Resume · {time}",
-    "player.resumeEp": "Resume {ep}",
-    "player.resumeEpAt": "Resume {ep} · {time}",
-    "player.manualSearchAria": "Search or switch match",
-    "player.manualSearchTitle": "Switch Match",
-    "player.manualSearchPlaceholder": "Search Chinese or English title...",
-    "player.manualSearchBtn": "Search",
-    "player.manualSearching": "Searching sources...",
-    "player.manualNoMatches": "No playable matches found. Try another keyword.",
-    "player.loadingSeason": "Loading Season {season}...",
-    "player.seasonNotFound": "No streams found for Season {season}. Try Switch Match.",
-    "player.searchFallback": "Search",
-    "player.douban": "Douban",
-    "player.doubanAria": "View on Douban",
-    "player.customSourceTag": "Custom",
-    "player.serverLabel": "Server {num}",
-    "player.backToSearchAria": "Back to search",
-    "player.resetManualAria": "Back to default match",
-    "player.copied": "Copied",
-    "move.badge": "NEW HOME",
-    "move.posterSub": "We've moved",
-    "move.posterCta": "Switch now",
-    "move.cardTitle": "Moved to 101movies.cc",
-    "move.cardSubtitle": "New Domain",
-    "move.cardAria": "We moved to 101movies.cc. Open migration options",
-    "move.modalTitle": "We've Moved to 101movies.cc",
-    "move.modalSubtitle": "Same site, new home",
-    "move.modalDesc":
-      "Bookmark 101movies.cc as our new home. Browser storage doesn't carry across domains, so use 8-character Sync first if you want to keep your History and Saved list.",
-    "move.modalSyncTip":
-      "Open Sync to get an 8-character code, then enter it under History or Saved on 101movies.cc.",
-    "move.goBtn": "Go to 101movies.cc",
-    "move.syncBtn": "Sync History & Saved First",
-    "move.syncBtnSynced": "View 8-Character Sync Code",
-    "move.closeAria": "Close notice",
-    "guide.title": "Bookmark Permanent Link",
-    "guide.subtitle": "Never lose access to 101Movies",
-    "guide.desc":
-      "Bookmark 101go.pages.dev so you can always find our latest address if the domain changes. You can also access it anytime on the Search page.",
-    "guide.copy": "Copy",
-    "guide.copied": "Copied",
-    "guide.copyAria": "Copy permanent link 101go.pages.dev",
-    "guide.openAria": "Open 101go.pages.dev in a new tab",
-    "guide.dismiss": "Got it",
-    "guide.closeAria": "Close bookmark notice",
-  },
   zh: {
     "nav.aria": "主导航",
     "nav.trending": "热门",
@@ -426,9 +173,6 @@ const MESSAGES = {
     "nav.history": "历史",
     "nav.saved": "收藏",
     "nav.search": "搜索",
-    "lang.aria": "语言切换",
-    "lang.switchToEn": "切换界面语言为英文",
-    "lang.switchToZh": "切换界面语言为简体中文",
     "type.all": "全部",
     "type.movies": "电影",
     "type.shows": "剧集",
@@ -625,15 +369,14 @@ const MESSAGES = {
   },
 } as const;
 
-export type I18nKey = keyof typeof MESSAGES.en;
+export type I18nKey = keyof typeof MESSAGES.zh;
 
 export function t(
   key: I18nKey,
-  vars?: Record<string, string | number>,
-  lang: UiLang = currentLang
+  vars?: Record<string, string | number>
 ): string {
-  const dict = MESSAGES[lang] || MESSAGES.en;
-  let str: string = dict[key] ?? MESSAGES.en[key] ?? String(key);
+  const dict = MESSAGES.zh;
+  let str: string = dict[key] ?? String(key);
   if (vars) {
     for (const k of Object.keys(vars)) {
       str = str.split(`{${k}}`).join(String(vars[k]));
