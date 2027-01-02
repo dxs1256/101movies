@@ -27,7 +27,7 @@ import {
   verifyVodProxySignatureDetailed,
 } from "../_shared/vodProxySign";
 
-const EDGE_CACHE_VERSION = "v10";
+const EDGE_CACHE_VERSION = "v11";
 const REVALIDATION_LOCK_TTL_MS = 20_000;
 const inflightRevalidations = new Map<string, number>();
 

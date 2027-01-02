@@ -39,8 +39,8 @@ const TMDB_DETAILS_VERSION =
     ? __TMDB_DETAILS_VERSION__
     : "8";
 
-const API_LS_PREFIX = "api_cache_v7:";
-const API_SS_PREFIX = "api_search_v7:";
+const API_LS_PREFIX = "api_cache_v8:";
+const API_SS_PREFIX = "api_search_v8:";
 
 function clearLegacyPersistentCache(
   storage: Storage | null,
@@ -59,8 +59,8 @@ function clearLegacyPersistentCache(
 
 if (typeof window !== "undefined") {
   try {
-    clearLegacyPersistentCache(window.localStorage, "api_cache_v6:");
-    clearLegacyPersistentCache(window.sessionStorage, "api_search_v6:");
+    clearLegacyPersistentCache(window.localStorage, "api_cache_v7:");
+    clearLegacyPersistentCache(window.sessionStorage, "api_search_v7:");
   } catch {}
 }
 const API_LS_MAX_ENTRIES = 100;

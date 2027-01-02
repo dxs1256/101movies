@@ -637,8 +637,17 @@ export async function filterItemsByServerAvailability(
 ): Promise<any[]> {
   if (!Array.isArray(items) || items.length === 0) return [];
   const catalogReady = Boolean(catalogDb && (await isCatalogReady(catalogDb)));
+  if (!catalogReady) {
+    // Open-source builds ship a no-op catalog adapter, so availability would
+    // otherwise be decided by live probes against only the first two enabled
+    // VOD sites. Those probes are slow, budget-capped and frequently time out,
+    // which shrank trending lists from ~40 titles to a handful. Without a
+    // catalog matcher, keep the TMDB list intact and let the player resolve
+    // playable streams on demand instead of dropping most titles up front.
+    return items.slice(0, maxAvailableItems);
+  }
   const fastProbeSites = getFastProbeVodSites();
-  if (!catalogReady && fastProbeSites.length === 0) return [];
+  if (fastProbeSites.length === 0) return [];
 
   const results: (any | null)[] = new Array(items.length).fill(null);
   // Strict Cloudflare subrequest budget: max 32 out of 50 (reserving room for TMDB & redirects)
