@@ -39,8 +39,12 @@ const TMDB_DETAILS_VERSION =
     ? __TMDB_DETAILS_VERSION__
     : "8";
 
-const API_LS_PREFIX = "api_cache_v8:";
-const API_SS_PREFIX = "api_search_v8:";
+const API_LS_PREFIX = "api_cache_v9:";
+const API_SS_PREFIX = "api_search_v9:";
+// Query-string cache buster for TMDB list endpoints. Browsers and the edge
+// cache both key on the full URL, so bumping this is the only way to drop
+// stale responses that were cached before a server-side fix shipped.
+const TMDB_LIST_API_VERSION = "9";
 
 function clearLegacyPersistentCache(
   storage: Storage | null,
@@ -60,7 +64,9 @@ function clearLegacyPersistentCache(
 if (typeof window !== "undefined") {
   try {
     clearLegacyPersistentCache(window.localStorage, "api_cache_v7:");
+    clearLegacyPersistentCache(window.localStorage, "api_cache_v8:");
     clearLegacyPersistentCache(window.sessionStorage, "api_search_v7:");
+    clearLegacyPersistentCache(window.sessionStorage, "api_search_v8:");
   } catch {}
 }
 const API_LS_MAX_ENTRIES = 100;
@@ -975,8 +981,8 @@ function buildTrendingPath(type: "movie" | "tv", genre?: string): string {
   const resolved = resolveEffectiveGenre(type, genre);
   const query =
     resolved && resolved !== "all"
-      ? `?genre=${encodeURIComponent(resolved)}&v=8`
-      : "?v=8";
+      ? `?genre=${encodeURIComponent(resolved)}&v=${TMDB_LIST_API_VERSION}`
+      : `?v=${TMDB_LIST_API_VERSION}`;
   return `/api/tmdb/trending/${type}${query}`;
 }
 
@@ -990,7 +996,7 @@ function buildRankingsPath(
     resolved && resolved !== "all"
       ? `&genre=${encodeURIComponent(resolved)}`
       : "";
-  return `/api/tmdb/discover/${type}?year=${year}${genreQuery}&v=8`;
+  return `/api/tmdb/discover/${type}?year=${year}${genreQuery}&v=${TMDB_LIST_API_VERSION}`;
 }
 
 function normalizeSearchQuery(query: string): {

@@ -57,7 +57,7 @@
         function hasFreshCache(u) {
           try {
             if (!window.localStorage) return false;
-            var raw = window.localStorage.getItem("api_cache_v7:" + u);
+            var raw = window.localStorage.getItem("api_cache_v9:" + u);
             if (!raw) return false;
             var parsed = JSON.parse(raw);
             return Boolean(parsed && typeof parsed.e === "number" && parsed.e > Date.now());
@@ -169,7 +169,7 @@
           var t = (ls("trending_media_type") || ss("trending_media_type")) === "tv" ? "tv" : "movie";
           var cat = normCat(ls("home_category") || ss("home_category") || ss(t === "tv" ? "home_tv_category" : "home_movie_category")) || "all";
           var r = resolveGenre(t, cat);
-          var q = r && r !== "all" ? "?genre=" + encodeURIComponent(r) + "&v=8" : "?v=8";
+          var q = r && r !== "all" ? "?genre=" + encodeURIComponent(r) + "&v=9" : "?v=9";
           kick("/api/tmdb/trending/" + t + q);
         } else if (p === "/rankings") {
           var rt = ss("rankings_media_type") === "tv" ? "tv" : "movie";
@@ -178,7 +178,7 @@
           var rCat = normCat(ss("rankings_genre")) || "all";
           var rr = resolveGenre(rt, rCat);
           var rq = rr && rr !== "all" ? "&genre=" + encodeURIComponent(rr) : "";
-          kick("/api/tmdb/discover/" + rt + "?year=" + ry + rq + "&v=8");
+          kick("/api/tmdb/discover/" + rt + "?year=" + ry + rq + "&v=9");
         } else {
           var pm = p.match(/^\/player\/(movie|tv)\/(\d+)$/);
           if (pm) {
@@ -287,4 +287,3 @@
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
-

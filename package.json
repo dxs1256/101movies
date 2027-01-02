@@ -15,7 +15,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:functions": "tsc -p tsconfig.functions.json --noEmit",
-    "test": "node --import tsx --test tests/rateLimit.test.ts tests/syncService.test.ts tests/vodProxySign.test.ts tests/vodProxy.test.ts tests/availabilityFallback.test.ts"
+    "test": "node --import tsx --test tests/rateLimit.test.ts tests/syncService.test.ts tests/vodProxySign.test.ts tests/vodProxy.test.ts tests/availabilityFallback.test.ts tests/cacheBusting.test.ts"
   },
   "dependencies": {
     "@cf-wasm/resvg": "^0.4.0",
