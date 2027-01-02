@@ -624,6 +624,9 @@ export function createHlsPlayer(
       isContainerFullscreen = false;
       syncFullscreenClass();
       exitCurrentFullscreen();
+      try {
+        (screen as any).orientation?.unlock?.();
+      } catch {}
       controls?.syncState();
       return;
     }
@@ -640,6 +643,13 @@ export function createHlsPlayer(
           (video as any).webkitEnterFullscreen();
         } catch {}
       }
+    } else {
+      // Android/Chrome: try to keep landscape while in fullscreen.
+      try {
+        const orientation = (screen as any).orientation;
+        const p = orientation?.lock?.("landscape");
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch {}
     }
   };
 

@@ -7549,3 +7549,131 @@ html.no-focus-visible .pctrl-btn:not(:disabled):focus > svg {
     line-height: 1.25;
   }
 }
+
+/* ===== Mobile player touch & gestures ===== */
+
+.pctrl-layer {
+  -webkit-touch-callout: none;
+}
+
+.pctrl-gesture-hud {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 22px;
+  border-radius: 14px;
+  background: rgba(12, 12, 14, 0.72);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 180ms ease;
+  z-index: 5;
+}
+
+.pctrl-gesture-hud[hidden] {
+  display: none;
+}
+
+.pctrl-gesture-hud.is-out {
+  opacity: 0;
+}
+
+.pctrl-gesture-hud-icon:empty {
+  display: none;
+}
+
+.pctrl-gesture-hud-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.pctrl-ripple {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 92px;
+  height: 92px;
+  margin-top: -46px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+}
+
+.pctrl-ripple-left {
+  left: 14%;
+}
+
+.pctrl-ripple-right {
+  right: 14%;
+}
+
+.pctrl-ripple.is-active {
+  animation: pctrlRipplePop 550ms ease-out;
+}
+
+@keyframes pctrlRipplePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.15);
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .pctrl-hit-area {
+    touch-action: pan-y;
+  }
+
+  .pctrl-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pctrl-btn::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+  }
+
+  .pctrl-vol-slider {
+    display: none;
+  }
+
+  .pctrl-progress {
+    height: 30px;
+  }
+
+  .pctrl-bar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .pctrl-speed-pill,
+  .pctrl-time {
+    font-size: 13px;
+  }
+}
+

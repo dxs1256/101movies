@@ -357,6 +357,30 @@ export function createPlayerControls(
   bar.append(progress, row);
 
   layer.append(hitArea, spinner, centerPlayBtn, bar);
+
+  // Mobile gesture HUD + double-tap seek ripples
+  const gestureHud = document.createElement("div");
+  gestureHud.className = "pctrl-gesture-hud";
+  gestureHud.setAttribute("aria-hidden", "true");
+  gestureHud.hidden = true;
+  const gestureHudIcon = document.createElement("div");
+  gestureHudIcon.className = "pctrl-gesture-hud-icon";
+  const gestureHudText = document.createElement("div");
+  gestureHudText.className = "pctrl-gesture-hud-text";
+  gestureHud.append(gestureHudIcon, gestureHudText);
+
+  const rippleLeft = document.createElement("div");
+  rippleLeft.className = "pctrl-ripple pctrl-ripple-left";
+  rippleLeft.setAttribute("aria-hidden", "true");
+  const rippleLeftText = document.createElement("span");
+  rippleLeft.append(rippleLeftText);
+  const rippleRight = document.createElement("div");
+  rippleRight.className = "pctrl-ripple pctrl-ripple-right";
+  rippleRight.setAttribute("aria-hidden", "true");
+  const rippleRightText = document.createElement("span");
+  rippleRight.append(rippleRightText);
+
+  layer.append(gestureHud, rippleLeft, rippleRight);
   container.appendChild(layer);
 
   const isPointOverBar = (clientY: number): boolean => {
@@ -1134,6 +1158,70 @@ export function createPlayerControls(
   );
 
   // Touch & mouse tracking on hitArea + container + window
+  // ---- Mobile touch gesture state ----
+  let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
+  let touchSingleTapTimer: ReturnType<typeof setTimeout> | null = null;
+  let touchActivePointerId: number | null = null;
+  let touchGestureMode: "none" | "seek" | "brightness" | "volume" = "none";
+  let touchLongPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let touchLongPressActive = false;
+  let touchLongPressBaseRate = 1;
+  let gestureSeekBase = 0;
+  let gestureSeekDelta = 0;
+  let gestureValueBase = 0;
+  let playerBrightness = 1;
+  let hudTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const showGestureHud = (text: string, iconSvg: string) => {
+    gestureHudIcon.innerHTML = iconSvg;
+    gestureHudText.textContent = text;
+    gestureHud.hidden = false;
+    gestureHud.classList.remove("is-out");
+    if (hudTimer) {
+      clearTimeout(hudTimer);
+      hudTimer = null;
+    }
+  };
+  const scheduleHideGestureHud = (delay = 500) => {
+    if (hudTimer) {
+      clearTimeout(hudTimer);
+      hudTimer = null;
+    }
+    hudTimer = setTimeout(() => {
+      hudTimer = null;
+      gestureHud.classList.add("is-out");
+      window.setTimeout(() => {
+        if (!touchLongPressActive && touchGestureMode === "none") {
+          gestureHud.hidden = true;
+        }
+      }, 180);
+    }, delay);
+  };
+  const showRipple = (side: "left" | "right", text: string) => {
+    const el = side === "left" ? rippleLeft : rippleRight;
+    (side === "left" ? rippleLeftText : rippleRightText).textContent = text;
+    el.classList.remove("is-active");
+    void el.offsetWidth;
+    el.classList.add("is-active");
+  };
+  const applyBrightness = () => {
+    const value = playerBrightness;
+    const targets: (HTMLElement | null)[] = [
+      video,
+      container.querySelector("canvas"),
+    ];
+    for (const el of targets) {
+      if (!el) continue;
+      if (value >= 0.999) {
+        el.style.filter = "";
+      } else {
+        el.style.filter = `brightness(${value.toFixed(3)})`;
+      }
+    }
+  };
+
   container.addEventListener(
     "touchstart",
     () => {
@@ -1152,32 +1240,205 @@ export function createPlayerControls(
         touchStartX = e.clientX;
         touchStartY = e.clientY;
         touchTapCandidate = true;
+        touchGestureMode = "none";
+        touchActivePointerId = e.pointerId;
+        if (touchLongPressTimer) {
+          clearTimeout(touchLongPressTimer);
+          touchLongPressTimer = null;
+        }
+        if (!menuOpen) {
+          touchLongPressTimer = setTimeout(() => {
+            touchLongPressTimer = null;
+            if (!touchTapCandidate || destroyed || menuOpen) return;
+            touchLongPressActive = true;
+            touchLongPressBaseRate = video.playbackRate || 1;
+            video.playbackRate = 2;
+            showGestureHud(t("player.gestureSpeedBoost", { rate: 2 }), "");
+            try {
+              (navigator as any).vibrate?.(10);
+            } catch {}
+          }, 550);
+        }
       }
     },
     { signal }
   );
 
   hitArea.addEventListener(
+    "pointermove",
+    (e: PointerEvent) => {
+      if (e.pointerType !== "touch" || touchActivePointerId !== e.pointerId) {
+        return;
+      }
+      const dx = e.clientX - touchStartX;
+      const dy = e.clientY - touchStartY;
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+      if (touchLongPressTimer) {
+        clearTimeout(touchLongPressTimer);
+        touchLongPressTimer = null;
+      }
+      if (touchLongPressActive) return;
+      touchTapCandidate = false;
+      const rect = hitArea.getBoundingClientRect();
+      if (touchGestureMode === "none") {
+        if (Math.abs(dx) > Math.abs(dy)) {
+          touchGestureMode = "seek";
+          gestureSeekBase = video.currentTime || 0;
+          gestureSeekDelta = 0;
+        } else {
+          const relX =
+            rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+          touchGestureMode = relX >= 0.5 ? "volume" : "brightness";
+          gestureValueBase =
+            touchGestureMode === "volume"
+              ? video.muted
+                ? 0
+                : video.volume
+              : playerBrightness;
+        }
+      }
+      if (touchGestureMode === "seek") {
+        gestureSeekDelta = dx * 0.35;
+        const dur = getDuration();
+        const total = gestureSeekBase + gestureSeekDelta;
+        const clamped =
+          dur > 0 ? Math.max(0, Math.min(dur, total)) : Math.max(0, total);
+        showGestureHud(
+          `${formatTime(clamped)} (${gestureSeekDelta >= 0 ? "+" : "-"}${Math.abs(
+            Math.round(gestureSeekDelta)
+          )}${t("player.gestureSecondsUnit")})`,
+          ""
+        );
+      } else {
+        const range = rect.height > 0 ? rect.height : 1;
+        const delta = -(dy / range);
+        let value = gestureValueBase + delta;
+        value = Math.max(0, Math.min(1, value));
+        if (touchGestureMode === "volume") {
+          video.volume = value;
+          video.muted = value === 0;
+          syncVolumeVisual();
+          showGestureHud(
+            t("player.gestureVolume", { val: Math.round(value * 100) }),
+            value === 0 ? icons.volumeX("", 26) : icons.volume2("", 26)
+          );
+        } else {
+          playerBrightness = value;
+          applyBrightness();
+          showGestureHud(
+            t("player.gestureBrightness", { val: Math.round(value * 100) }),
+            (icons as any).brightness?.("", 26) ?? ""
+          );
+        }
+      }
+    },
+    { passive: true, signal }
+  );
+
+  hitArea.addEventListener(
     "pointerup",
     (e: PointerEvent) => {
-      if (e.pointerType !== "touch" || !touchTapCandidate) return;
+      if (e.pointerType !== "touch") return;
+      touchActivePointerId = null;
+      if (touchLongPressTimer) {
+        clearTimeout(touchLongPressTimer);
+        touchLongPressTimer = null;
+      }
+      if (touchLongPressActive) {
+        touchLongPressActive = false;
+        video.playbackRate = touchLongPressBaseRate;
+        scheduleHideGestureHud(150);
+        touchTapCandidate = false;
+        lastTapAt = 0;
+        return;
+      }
+      if (!touchTapCandidate) {
+        if (touchGestureMode === "seek") {
+          const dur = getDuration();
+          const target = gestureSeekBase + gestureSeekDelta;
+          const clamped =
+            dur > 0 ? Math.max(0, Math.min(dur, target)) : Math.max(0, target);
+          try {
+            video.currentTime = clamped;
+          } catch {}
+          touchGestureMode = "none";
+          scheduleHideGestureHud(500);
+        } else if (
+          touchGestureMode === "brightness" ||
+          touchGestureMode === "volume"
+        ) {
+          touchGestureMode = "none";
+          scheduleHideGestureHud(500);
+        }
+        return;
+      }
       touchTapCandidate = false;
       lastTouchAt = Date.now();
       pointerOverBar = false;
       const dx = Math.abs(e.clientX - touchStartX);
       const dy = Math.abs(e.clientY - touchStartY);
       if (dx >= 14 || dy >= 14) return;
-      if (menuOpen || Date.now() - menuDismissedAt < 350) {
-        if (menuOpen) closeMenu();
-        showControls(true);
-      } else if (
-        container.classList.contains("is-controls-visible") &&
-        !video.paused
-      ) {
-        hideControlsNow();
-      } else {
-        showControls(true);
+
+      const now = Date.now();
+      const isDoubleTap =
+        now - lastTapAt < 300 &&
+        Math.abs(e.clientX - lastTapX) < 90 &&
+        Math.abs(e.clientY - lastTapY) < 90;
+      lastTapAt = now;
+      lastTapX = e.clientX;
+      lastTapY = e.clientY;
+
+      if (touchSingleTapTimer) {
+        clearTimeout(touchSingleTapTimer);
+        touchSingleTapTimer = null;
       }
+
+      if (isDoubleTap) {
+        const rect = hitArea.getBoundingClientRect();
+        const relX =
+          rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+        if (relX <= 0.34) {
+          try {
+            video.currentTime = Math.max(0, video.currentTime - 10);
+          } catch {}
+          showRipple("left", t("player.gestureSeekBackShort"));
+          try {
+            (navigator as any).vibrate?.(8);
+          } catch {}
+        } else if (relX >= 0.66) {
+          const dur = getDuration();
+          const target =
+            dur > 0
+              ? Math.min(dur - 0.5, video.currentTime + 10)
+              : video.currentTime + 10;
+          try {
+            video.currentTime = target;
+          } catch {}
+          showRipple("right", t("player.gestureSeekForwardShort"));
+          try {
+            (navigator as any).vibrate?.(8);
+          } catch {}
+        } else {
+          options.onToggleFullscreen();
+        }
+        return;
+      }
+
+      touchSingleTapTimer = setTimeout(() => {
+        touchSingleTapTimer = null;
+        if (destroyed) return;
+        if (menuOpen || Date.now() - menuDismissedAt < 350) {
+          if (menuOpen) closeMenu();
+          showControls(true);
+        } else if (
+          container.classList.contains("is-controls-visible") &&
+          !video.paused
+        ) {
+          hideControlsNow();
+        } else {
+          showControls(true);
+        }
+      }, 280);
     },
     { signal }
   );
@@ -1186,6 +1447,29 @@ export function createPlayerControls(
     "pointercancel",
     () => {
       touchTapCandidate = false;
+      if (touchSingleTapTimer) {
+        clearTimeout(touchSingleTapTimer);
+        touchSingleTapTimer = null;
+      }
+      if (touchLongPressTimer) {
+        clearTimeout(touchLongPressTimer);
+        touchLongPressTimer = null;
+      }
+      if (touchLongPressActive) {
+        touchLongPressActive = false;
+        video.playbackRate = touchLongPressBaseRate;
+      }
+      touchGestureMode = "none";
+      touchActivePointerId = null;
+      scheduleHideGestureHud(100);
+    },
+    { signal }
+  );
+
+  hitArea.addEventListener(
+    "contextmenu",
+    (e: Event) => {
+      if (isRecentTouch()) e.preventDefault();
     },
     { signal }
   );
@@ -1433,6 +1717,22 @@ export function createPlayerControls(
       if (singleClickTimer) {
         clearTimeout(singleClickTimer);
         singleClickTimer = null;
+      }
+      if (touchSingleTapTimer) {
+        clearTimeout(touchSingleTapTimer);
+        touchSingleTapTimer = null;
+      }
+      if (touchLongPressTimer) {
+        clearTimeout(touchLongPressTimer);
+        touchLongPressTimer = null;
+      }
+      if (touchLongPressActive) {
+        touchLongPressActive = false;
+        video.playbackRate = touchLongPressBaseRate;
+      }
+      if (hudTimer) {
+        clearTimeout(hudTimer);
+        hudTimer = null;
       }
       layer.remove();
     },
